@@ -83,17 +83,29 @@ For each fill, the system looks at the previous fill of the same bus and finds t
 
 Efficiency = kilometres between fills ÷ litres. The buses are then sorted and given a rank number using RANK().
 
-6.       Delay analysis. Compare scheduled and actual arrival times at each stop and show the stops and hours that are late most often.
-What it is: For every trip, the system stores the time the bus was supposed to arrive at each stop and the time it actually arrived. By comparing the two, it finds which stops and which hours of the day are late most often. For example, it can show that "stop 9 is 12 minutes late in the evening rush".
 
-Purpose: Delay records are useless if nobody studies them. This feature turns thousands of arrival times into a clear list of problem places and times. The company can then fix the timetable or add buses where delays are worst.
+6.     Passenger complaints. Let passengers file complaints about a trip they took, and let management resolve them, with a refund if needed.
 
-How it might look in the website: There would be date and route filters at the top, plus the average delay and the percentage of late arrivals. A bar chart would show average delay for each hour of the day. A table would list the worst stop-and-hour combinations, and a colour grid could show delays for each stop at each hour.
+What it is: Passengers create their own account on the website and can complain about a bus trip they travelled on. They choose the route, the day and the trip, pick what went wrong (late bus, rude staff, overcrowding, cleanliness, safety, fare or other) and describe what happened. Management reads each complaint, writes what was done about it, and can give a refund. For example, a passenger can complain that "the 6:10 PM trip on R12 was so full I couldn't get on", and management can reply "extra evening trip added; your fare was refunded".
+
+Purpose: Some problems never show up in the numbers, like rude staff, an unsafe driver or a dirty bus. Only passengers can report these. Each complaint is linked to a trip, so the company also knows the route, bus and driver involved. That shows which routes and drivers get the most complaints and how quickly management deals with them. The passenger's details (phone and email) are stored so the company can contact them and send refunds, for example to their bKash number.
+
+How it might look in the website: A passenger sees one page, "My complaints". It has a form to file a complaint, their details (name, mobile number, email), and a list of their complaints with management's reply and any refund. Staff see a "Passenger complaints" page. It has date, category, route and status (open or resolved) filters, and summary numbers such as total complaints, open complaints and average time to resolve. A bar chart shows complaints by category, and tables show complaints per 1,000 passengers for each route and complaints by driver. Clicking a complaint opens its details, and management sees a box to resolve it with an optional refund.
 
 How it works:
-Each row in the stop_arrival table has a scheduled arrival time and an actual arrival time. Delay = actual time − scheduled time, in minutes.
-The system groups these delays by stop and by hour, using GROUP BY. It calculates the average delay and counts how many arrivals were late.
-The results are sorted from most delayed to least, so the biggest problems appear at the top. An arrival counts as "late" after a set number of minutes (for example 5), which is stored in the settings table.
+
+A passenger is a user, so they have a row in the app_user table, with role = passenger. Their phone and email are stored in the passenger table, which uses the same id.
+When a passenger files a complaint, a row is saved in the complaint table. It holds passenger_id (PASSENGER Files COMPLAINT), trip_id (COMPLAINT is About TRIP), the category, the description, filed_at (the time it was sent) and status = 'open'.
+Because the complaint points to a trip, a JOIN with the trip table finds the route, bus and driver. These are never copied into the complaint.
+When management resolves it, the status becomes 'resolved', and resolved_by (MANAGEMENT Resolves COMPLAINT), resolved_at and resolution_note are filled in.
+A refund is optional. It is stored as refund_amount, refund_method (cash, bKash, Nagad or bank) and refund_account, which defaults to the passenger's phone.
+The reports use GROUP BY to count complaints by category, by route and by driver. Time to resolve = resolved_at − filed_at, averaged over resolved complaints.
+
+Rules (validation):
+
+A complaint can't be filed before its trip started, and only trips from the last 30 days can be chosen.
+Only a management user can resolve a complaint, and once it's resolved it can't be changed.
+A refund is only allowed on a resolved complaint, and it needs an amount, a method, and an account unless it's cash.
 
 Part 3: Scheduling and crew
 
