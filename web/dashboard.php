@@ -6,10 +6,12 @@ $user = require_login();          // any logged-in role may open this page
 
 // What each role will be able to do (links are added as we build each feature)
 $tasks = [
-    'management' => ['F1 Routes and stops: create routes and put stops in order'],
-    'scheduler'  => ['F7 Trip scheduling: create trips with conflict checks', 'Approve driver leave'],
-    'depot'      => ['F4 Buses and maintenance: buses, services, service-due alerts', 'F5 Fuel: record fill-ups'],
-    'passenger'  => ['View your profile'],
+    'management' => ['routes.php' => 'F1 Routes and stops: create routes, put stops in order, set fares',
+                     'stops.php'  => 'Add and list bus stops'],
+    'scheduler'  => ['trips.php'  => 'F7 Trip scheduling: create trips with conflict checks',
+                     'leave.php'  => 'Approve driver leave'],
+    'depot'      => ['buses.php'  => 'F4 Buses and maintenance + F5 Fuel: service-due alerts, services, fill-ups'],
+    'passenger'  => ['' => 'View your profile (below)'],
 ];
 
 // Passengers: also show their passenger details (JOIN of the superclass and subclass tables)
@@ -32,8 +34,8 @@ require __DIR__ . '/includes/header.php';
 <div class="card">
   <h2>What you can do</h2>
   <ul>
-    <?php foreach ($tasks[$user['role']] as $task): ?>
-      <li><?= e($task) ?></li>
+    <?php foreach ($tasks[$user['role']] as $link => $task): ?>
+      <li><?= $link ? '<a href="' . e($link) . '">' . e($task) . '</a>' : e($task) ?></li>
     <?php endforeach; ?>
   </ul>
 </div>

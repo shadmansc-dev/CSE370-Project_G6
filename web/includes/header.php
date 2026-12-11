@@ -2,6 +2,10 @@
 // includes/header.php
 // Top of every page: HTML head + menu. The menu changes with the user's role.
 $user = current_user();
+
+// One-time message saved by flash_and_go() (shown once, then removed)
+$flash = $_SESSION['flash'] ?? null;
+unset($_SESSION['flash']);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -16,7 +20,17 @@ $user = current_user();
   <strong>CityRoute</strong>
   <?php if ($user): ?>
     <a href="dashboard.php">Dashboard</a>
-    <!-- Feature links will be added here in the next steps, per role -->
+
+    <?php if ($user['role'] === 'management'): ?>
+      <a href="routes.php">F1 Routes</a>
+      <a href="stops.php">Stops</a>
+    <?php elseif ($user['role'] === 'depot'): ?>
+      <a href="buses.php">F4/F5 Buses</a>
+    <?php elseif ($user['role'] === 'scheduler'): ?>
+      <a href="trips.php">F7 Trips</a>
+      <a href="leave.php">Driver leave</a>
+    <?php endif; ?>
+
     <span class="right">
       <?= e($user['full_name']) ?> (<?= e($user['role']) ?>)
       <a href="logout.php">Logout</a>
@@ -29,3 +43,6 @@ $user = current_user();
   <?php endif; ?>
 </nav>
 <main>
+<?php if ($flash): ?>
+  <p class="<?= e($flash['type']) ?>"><?= e($flash['message']) ?></p>
+<?php endif; ?>
