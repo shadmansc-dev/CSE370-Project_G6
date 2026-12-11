@@ -1,0 +1,389 @@
+-- =====================================================================
+--  CityRoute — CSE370 Database Project
+--  Database script: database creation, table creation (3NF schema), sample data
+--  Import in phpMyAdmin (Import tab) or: mysql -u root < cityroute.sql
+-- =====================================================================
+
+
+-- ---------------------------------------------------------------------
+-- 1. DATABASE CREATION
+-- ---------------------------------------------------------------------
+DROP DATABASE IF EXISTS cityroute;
+CREATE DATABASE cityroute;
+USE cityroute;
+
+
+-- ---------------------------------------------------------------------
+-- 2. TABLE CREATION (16 relations, all in 3NF)
+--    Order matters: a table is created after the tables it references.
+-- ---------------------------------------------------------------------
+
+-- APP_USER: superclass of MANAGEMENT, SCHEDULER, DEPOT_MANAGER, PASSENGER
+CREATE TABLE app_user (
+  user_id       INT AUTO_INCREMENT PRIMARY KEY,
+  username      VARCHAR(40)  NOT NULL UNIQUE,
+  full_name     VARCHAR(80)  NOT NULL,
+  role          ENUM('management','scheduler','depot','passenger') NOT NULL,
+  password_hash VARCHAR(100) NOT NULL
+);
+
+-- PASSENGER: subclass of APP_USER (shares its key)
+CREATE TABLE passenger (
+  passenger_id INT PRIMARY KEY,
+  phone        VARCHAR(20)  NOT NULL UNIQUE,
+  email        VARCHAR(100) NULL,
+  FOREIGN KEY (passenger_id) REFERENCES app_user(user_id) ON DELETE CASCADE
+);
+
+CREATE TABLE depot (
+  depot_id   INT AUTO_INCREMENT PRIMARY KEY,
+  name       VARCHAR(80) NOT NULL UNIQUE,
+  manager_id INT NOT NULL,                                   -- DEPOT_MANAGER Manages DEPOT
+  FOREIGN KEY (manager_id) REFERENCES app_user(user_id)
+);
+
+CREATE TABLE bus (
+  bus_id            INT AUTO_INCREMENT PRIMARY KEY,
+  reg_no            VARCHAR(30) NOT NULL UNIQUE,
+  model             VARCHAR(50) NOT NULL,
+  capacity          INT NOT NULL CHECK (capacity > 0),
+  status            ENUM('active','maintenance','retired') NOT NULL DEFAULT 'active',
+  depot_id          INT NOT NULL,                            -- DEPOT Houses BUS
+  service_km_limit  INT NOT NULL DEFAULT 10000,
+  service_day_limit INT NOT NULL DEFAULT 90,
+  FOREIGN KEY (depot_id) REFERENCES depot(depot_id)
+);
+
+CREATE TABLE route (
+  route_id INT AUTO_INCREMENT PRIMARY KEY,
+  code     VARCHAR(10)  NOT NULL UNIQUE,
+  name     VARCHAR(100) NOT NULL
+);
+
+CREATE TABLE stop (
+  stop_id INT AUTO_INCREMENT PRIMARY KEY,
+  name    VARCHAR(100) NOT NULL UNIQUE
+);
+
+-- ROUTE_STOP: the ordered list of stops on a route (ROUTE Has_Stop STOP)
+CREATE TABLE route_stop (
+  route_id          INT NOT NULL,
+  seq               INT NOT NULL,
+  stop_id           INT NOT NULL,
+  dist_from_prev_km DECIMAL(6,2) NOT NULL CHECK (dist_from_prev_km >= 0),
+  PRIMARY KEY (route_id, seq),
+  UNIQUE (route_id, stop_id),
+  FOREIGN KEY (route_id) REFERENCES route(route_id) ON DELETE CASCADE,
+  FOREIGN KEY (stop_id)  REFERENCES stop(stop_id)
+);
+
+-- FARE_RATE: ROUTE Priced_By FARE_RATE, MANAGEMENT Sets FARE_RATE
+CREATE TABLE fare_rate (
+  rate_id     INT AUTO_INCREMENT PRIMARY KEY,
+  route_id    INT NOT NULL,
+  rate_per_km DECIMAL(6,2) NOT NULL CHECK (rate_per_km > 0),
+  min_fare    DECIMAL(8,2) NOT NULL CHECK (min_fare >= 0),
+  valid_from  DATE NOT NULL,
+  valid_to    DATE NULL,                                     -- NULL = still in use
+  set_by      INT NOT NULL,
+  UNIQUE (route_id, valid_from),
+  FOREIGN KEY (route_id) REFERENCES route(route_id) ON DELETE CASCADE,
+  FOREIGN KEY (set_by)   REFERENCES app_user(user_id)
+);
+
+-- MAINTENANCE_LOG: BUS Serviced, DEPOT_MANAGER Records_Service
+CREATE TABLE maintenance_log (
+  service_id   INT AUTO_INCREMENT PRIMARY KEY,
+  bus_id       INT NOT NULL,
+  service_date DATE NOT NULL,
+  odometer_km  INT NOT NULL CHECK (odometer_km >= 0),
+  recorded_by  INT NOT NULL,
+  FOREIGN KEY (bus_id)      REFERENCES bus(bus_id),
+  FOREIGN KEY (recorded_by) REFERENCES app_user(user_id)
+);
+
+-- FUEL_LOG: BUS Refuelled
+CREATE TABLE fuel_log (
+  fuel_id     INT AUTO_INCREMENT PRIMARY KEY,
+  bus_id      INT NOT NULL,
+  filled_at   DATETIME NOT NULL,
+  odometer_km INT NOT NULL,
+  litres      DECIMAL(6,2) NOT NULL CHECK (litres > 0),
+  FOREIGN KEY (bus_id) REFERENCES bus(bus_id)
+);
+
+CREATE TABLE driver (
+  driver_id      INT AUTO_INCREMENT PRIMARY KEY,
+  name           VARCHAR(80) NOT NULL,
+  licence_no     VARCHAR(30) NOT NULL UNIQUE,
+  licence_expiry DATE NOT NULL,
+  phone          VARCHAR(20) NULL,
+  hourly_wage    DECIMAL(8,2) NOT NULL CHECK (hourly_wage > 0)
+);
+
+-- DRIVER_LEAVE: DRIVER Takes, SCHEDULER Approves
+CREATE TABLE driver_leave (
+  leave_id    INT AUTO_INCREMENT PRIMARY KEY,
+  driver_id   INT NOT NULL,
+  from_date   DATE NOT NULL,
+  to_date     DATE NOT NULL,
+  reason      VARCHAR(100) NULL,
+  approved_by INT NOT NULL,
+  CHECK (to_date >= from_date),
+  FOREIGN KEY (driver_id)   REFERENCES driver(driver_id) ON DELETE CASCADE,
+  FOREIGN KEY (approved_by) REFERENCES app_user(user_id)
+);
+
+-- TRIP: ROUTE Runs, BUS Assigned, DRIVER Drives, SCHEDULER Schedules
+CREATE TABLE trip (
+  trip_id      INT AUTO_INCREMENT PRIMARY KEY,
+  route_id     INT NOT NULL,
+  bus_id       INT NOT NULL,
+  driver_id    INT NOT NULL,
+  sched_start  DATETIME NOT NULL,
+  sched_end    DATETIME NOT NULL,
+  status       ENUM('scheduled','completed','cancelled') NOT NULL DEFAULT 'scheduled',
+  fare_revenue DECIMAL(10,2) NOT NULL DEFAULT 0 CHECK (fare_revenue >= 0),
+  created_by   INT NOT NULL,
+  CHECK (sched_end > sched_start),
+  FOREIGN KEY (route_id)   REFERENCES route(route_id),
+  FOREIGN KEY (bus_id)     REFERENCES bus(bus_id),
+  FOREIGN KEY (driver_id)  REFERENCES driver(driver_id),
+  FOREIGN KEY (created_by) REFERENCES app_user(user_id)
+);
+
+-- STOP_ARRIVAL: weak entity of TRIP (partial key seq) — TRIP Records
+CREATE TABLE stop_arrival (
+  trip_id        INT NOT NULL,
+  seq            INT NOT NULL,
+  sched_arrival  DATETIME NOT NULL,
+  actual_arrival DATETIME NULL,
+  boarded        INT NOT NULL DEFAULT 0 CHECK (boarded >= 0),
+  departed       INT NOT NULL DEFAULT 0 CHECK (departed >= 0),
+  PRIMARY KEY (trip_id, seq),
+  FOREIGN KEY (trip_id) REFERENCES trip(trip_id) ON DELETE CASCADE
+);
+
+-- COMPLAINT: PASSENGER Files, About TRIP, MANAGEMENT Resolves (+ refund fields)
+CREATE TABLE complaint (
+  complaint_id    INT AUTO_INCREMENT PRIMARY KEY,
+  passenger_id    INT NOT NULL,
+  trip_id         INT NOT NULL,
+  category        ENUM('late','rude_staff','overcrowding','cleanliness','safety','fare','other') NOT NULL,
+  description     VARCHAR(500) NOT NULL,
+  filed_at        DATETIME NOT NULL,
+  status          ENUM('open','resolved') NOT NULL DEFAULT 'open',
+  resolved_by     INT NULL,
+  resolved_at     DATETIME NULL,
+  resolution_note VARCHAR(300) NULL,
+  refund_amount   DECIMAL(8,2) NULL,
+  refund_method   ENUM('cash','bkash','nagad','bank') NULL,
+  refund_account  VARCHAR(40) NULL,
+  FOREIGN KEY (passenger_id) REFERENCES passenger(passenger_id),
+  FOREIGN KEY (trip_id)      REFERENCES trip(trip_id) ON DELETE CASCADE,
+  FOREIGN KEY (resolved_by)  REFERENCES app_user(user_id)
+);
+
+-- WAGE_PAYMENT: DRIVER Receives, MANAGEMENT Pays
+-- (amount is NOT stored: it is hours_paid * rate_per_hour — removed for 3NF)
+CREATE TABLE wage_payment (
+  payment_id    INT AUTO_INCREMENT PRIMARY KEY,
+  driver_id     INT NOT NULL,
+  paid_by       INT NOT NULL,
+  period_month  CHAR(7) NOT NULL,                            -- e.g. '2026-11'
+  hours_paid    DECIMAL(6,2) NOT NULL CHECK (hours_paid > 0),
+  rate_per_hour DECIMAL(8,2) NOT NULL CHECK (rate_per_hour > 0),
+  paid_on       DATE NOT NULL,
+  UNIQUE (driver_id, period_month),
+  FOREIGN KEY (driver_id) REFERENCES driver(driver_id) ON DELETE CASCADE,
+  FOREIGN KEY (paid_by)   REFERENCES app_user(user_id)
+);
+
+
+
+-- ---------------------------------------------------------------------
+-- 3. TRIGGERS: ROLE CHECKS
+--    A foreign key only says "this user exists". It cannot say "this user
+--    is a scheduler". These triggers check the user's role before a row is
+--    inserted or updated, and refuse it with an error message if it's wrong.
+--    (Trip conflict rules are added later with feature F7.)
+-- ---------------------------------------------------------------------
+DELIMITER $$
+
+-- One shared procedure: raise an error if user uid does not have role need_role
+CREATE PROCEDURE check_role(IN uid INT, IN need_role VARCHAR(20), IN msg VARCHAR(120))
+BEGIN
+  IF uid IS NOT NULL AND
+     (SELECT role FROM app_user WHERE user_id = uid) <> need_role THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = msg;
+  END IF;
+END$$
+
+CREATE TRIGGER trg_passenger_bi BEFORE INSERT ON passenger FOR EACH ROW
+  CALL check_role(NEW.passenger_id, 'passenger', 'NOT_PASSENGER: passenger_id must be a passenger user')$$
+
+CREATE TRIGGER trg_passenger_bu BEFORE UPDATE ON passenger FOR EACH ROW
+  CALL check_role(NEW.passenger_id, 'passenger', 'NOT_PASSENGER: passenger_id must be a passenger user')$$
+
+CREATE TRIGGER trg_depot_bi BEFORE INSERT ON depot FOR EACH ROW
+  CALL check_role(NEW.manager_id, 'depot', 'NOT_DEPOT_MANAGER: depot.manager_id must be a depot manager')$$
+
+CREATE TRIGGER trg_depot_bu BEFORE UPDATE ON depot FOR EACH ROW
+  CALL check_role(NEW.manager_id, 'depot', 'NOT_DEPOT_MANAGER: depot.manager_id must be a depot manager')$$
+
+CREATE TRIGGER trg_fare_rate_bi BEFORE INSERT ON fare_rate FOR EACH ROW
+  CALL check_role(NEW.set_by, 'management', 'NOT_MANAGEMENT: only management can set a fare rate')$$
+
+CREATE TRIGGER trg_fare_rate_bu BEFORE UPDATE ON fare_rate FOR EACH ROW
+  CALL check_role(NEW.set_by, 'management', 'NOT_MANAGEMENT: only management can set a fare rate')$$
+
+CREATE TRIGGER trg_maintenance_log_bi BEFORE INSERT ON maintenance_log FOR EACH ROW
+  CALL check_role(NEW.recorded_by, 'depot', 'NOT_DEPOT_MANAGER: only a depot manager can record a service')$$
+
+CREATE TRIGGER trg_maintenance_log_bu BEFORE UPDATE ON maintenance_log FOR EACH ROW
+  CALL check_role(NEW.recorded_by, 'depot', 'NOT_DEPOT_MANAGER: only a depot manager can record a service')$$
+
+CREATE TRIGGER trg_driver_leave_bi BEFORE INSERT ON driver_leave FOR EACH ROW
+  CALL check_role(NEW.approved_by, 'scheduler', 'NOT_SCHEDULER: only a scheduler can approve leave')$$
+
+CREATE TRIGGER trg_driver_leave_bu BEFORE UPDATE ON driver_leave FOR EACH ROW
+  CALL check_role(NEW.approved_by, 'scheduler', 'NOT_SCHEDULER: only a scheduler can approve leave')$$
+
+CREATE TRIGGER trg_trip_bi BEFORE INSERT ON trip FOR EACH ROW
+  CALL check_role(NEW.created_by, 'scheduler', 'NOT_SCHEDULER: only a scheduler can create a trip')$$
+
+CREATE TRIGGER trg_trip_bu BEFORE UPDATE ON trip FOR EACH ROW
+  CALL check_role(NEW.created_by, 'scheduler', 'NOT_SCHEDULER: only a scheduler can create a trip')$$
+
+CREATE TRIGGER trg_complaint_bi BEFORE INSERT ON complaint FOR EACH ROW
+  CALL check_role(NEW.resolved_by, 'management', 'NOT_MANAGEMENT: only management can resolve a complaint')$$
+
+CREATE TRIGGER trg_complaint_bu BEFORE UPDATE ON complaint FOR EACH ROW
+  CALL check_role(NEW.resolved_by, 'management', 'NOT_MANAGEMENT: only management can resolve a complaint')$$
+
+CREATE TRIGGER trg_wage_payment_bi BEFORE INSERT ON wage_payment FOR EACH ROW
+  CALL check_role(NEW.paid_by, 'management', 'NOT_MANAGEMENT: only management can pay wages')$$
+
+CREATE TRIGGER trg_wage_payment_bu BEFORE UPDATE ON wage_payment FOR EACH ROW
+  CALL check_role(NEW.paid_by, 'management', 'NOT_MANAGEMENT: only management can pay wages')$$
+
+
+DELIMITER ;
+
+-- ---------------------------------------------------------------------
+-- 4. INSERTING SAMPLE DATA
+-- ---------------------------------------------------------------------
+
+-- Users: 1 management, 1 scheduler, 2 depot managers, 3 passengers
+-- Passwords are stored as bcrypt hashes (PHP password_hash). Plain passwords for the demo:
+--   admin      / admin123
+--   scheduler  / sched123
+--   depot1     / depot123
+--   depot2     / depot456
+--   tanvir     / tanvir123
+--   mim        / mim123
+--   arif       / arif123
+INSERT INTO app_user (user_id, username, full_name, role, password_hash) VALUES
+ (1, 'admin', 'Rahim Uddin', 'management', '$2y$10$iEwlqXNF5qkUjnfoPszjhOfJQnpTlqzzNOumD8k7FIXDze6n9gLbq'),
+ (2, 'scheduler', 'Nusrat Jahan', 'scheduler', '$2y$10$jnkYmF/XV9ZpY9.zqwyBpO8nAuL5xDa/40IDs8PdiLQn5c4QuM2um'),
+ (3, 'depot1', 'Karim Hossain', 'depot', '$2y$10$BOkham844NetujY.v2a2peMJ/.zL3t8UzRsX1O5g.ge02fGEUxUgG'),
+ (4, 'depot2', 'Sadia Islam', 'depot', '$2y$10$uAAwWmRWZLSi8hWED2vJ6.ryLa00RIWO8KAbXq/PN6Y2mzd1ys2hO'),
+ (5, 'tanvir', 'Tanvir Ahmed', 'passenger', '$2y$10$E1.y9MwEg.dWatTeTs96ZOVNa4lLuqySjML9DtzFuqTmiS3XmE9pa'),
+ (6, 'mim', 'Mim Akter', 'passenger', '$2y$10$tSX2v51qHF3SS9JJuX3JJ.njmnSFZK2AEctPtoPrLZKogNWzo.qPG'),
+ (7, 'arif', 'Arif Chowdhury', 'passenger', '$2y$10$ACGrEWE8Nz1CZUPTJnxcOOZoFoMLrUN4gejbB0ERVbze1mSYvCcaW');
+
+INSERT INTO passenger (passenger_id, phone, email) VALUES
+ (5, '01711000001', 'tanvir@mail.com'),
+ (6, '01811000002', 'mim@mail.com'),
+ (7, '01911000003', NULL);
+
+INSERT INTO depot (depot_id, name, manager_id) VALUES
+ (1, 'Mohakhali Depot', 3),
+ (2, 'Mirpur Depot',    4),
+ (3, 'Motijheel Depot', 3);
+
+INSERT INTO bus (bus_id, reg_no, model, capacity, status, depot_id, service_km_limit, service_day_limit) VALUES
+ (1, 'DHAKA-METRO-BA-11-0001', 'Ashok Leyland Viking', 52, 'active',      1, 10000, 90),
+ (2, 'DHAKA-METRO-BA-11-0002', 'Tata LP 909',          40, 'active',      1,  8000, 60),
+ (3, 'DHAKA-METRO-BA-11-0003', 'Hino AK1J',            48, 'maintenance', 2, 12000, 120),
+ (4, 'DHAKA-METRO-BA-11-0004', 'Ashok Leyland Viking', 52, 'active',      3, 10000, 90);
+
+INSERT INTO route (route_id, code, name) VALUES
+ (1, 'R1', 'Gulshan 1 - Motijheel'),
+ (2, 'R2', 'Mirpur 10 - Farmgate'),
+ (3, 'R3', 'Mohakhali - Farmgate');
+
+INSERT INTO stop (stop_id, name) VALUES
+ (1, 'Gulshan 1'),
+ (2, 'Mohakhali'),
+ (3, 'Motijheel'),
+ (4, 'Mirpur 10'),
+ (5, 'Farmgate');
+
+-- every route has at least 2 stops (ROUTE is total in Has_Stop); first stop distance = 0
+INSERT INTO route_stop (route_id, seq, stop_id, dist_from_prev_km) VALUES
+ (1, 1, 1, 0.00),
+ (1, 2, 2, 3.50),
+ (1, 3, 3, 6.00),
+ (2, 1, 4, 0.00),
+ (2, 2, 5, 7.50),
+ (3, 1, 2, 0.00),
+ (3, 2, 5, 4.00);
+
+-- every route has a fare rate (ROUTE is total in Priced_By); route 1 shows a rate change
+INSERT INTO fare_rate (rate_id, route_id, rate_per_km, min_fare, valid_from, valid_to, set_by) VALUES
+ (1, 1, 2.20, 10.00, '2026-01-01', '2026-06-30', 1),
+ (2, 1, 2.45, 10.00, '2026-07-01', NULL,         1),
+ (3, 2, 2.45, 10.00, '2026-07-01', NULL,         1),
+ (4, 3, 2.50, 12.00, '2026-07-01', NULL,         1);
+
+INSERT INTO maintenance_log (service_id, bus_id, service_date, odometer_km, recorded_by) VALUES
+ (1, 1, '2026-09-15', 45200, 3),
+ (2, 2, '2026-10-02', 31800, 3),
+ (3, 3, '2026-08-20', 60500, 4);
+
+INSERT INTO fuel_log (fuel_id, bus_id, filled_at, odometer_km, litres) VALUES
+ (1, 1, '2026-11-18 07:30:00', 48900, 60.00),
+ (2, 2, '2026-11-18 07:45:00', 34100, 45.50),
+ (3, 4, '2026-11-19 06:50:00', 22300, 58.00);
+
+INSERT INTO driver (driver_id, name, licence_no, licence_expiry, phone, hourly_wage) VALUES
+ (1, 'Jamal Mia',     'DK-0123456', '2028-05-31', '01712345678', 180.00),
+ (2, 'Shafiq Rahman', 'DK-0234567', '2027-03-15', '01812345678', 190.00),
+ (3, 'Babul Sheikh',  'DK-0345678', '2027-11-30', '01912345678', 175.00),
+ (4, 'Rafiq Hasan',   'DK-0456789', '2029-01-20', NULL,          200.00);
+
+INSERT INTO driver_leave (leave_id, driver_id, from_date, to_date, reason, approved_by) VALUES
+ (1, 3, '2026-11-10', '2026-11-12', 'Family event', 2),
+ (2, 1, '2026-12-01', '2026-12-03', 'Sick',         2),
+ (3, 4, '2026-12-20', '2026-12-24', 'Vacation',     2);
+
+-- created_by = the scheduler; trip 4 is not run yet
+INSERT INTO trip (trip_id, route_id, bus_id, driver_id, sched_start, sched_end, status, fare_revenue, created_by) VALUES
+ (1, 1, 1, 1, '2026-11-20 08:00:00', '2026-11-20 08:45:00', 'completed', 1850.00, 2),
+ (2, 2, 2, 2, '2026-11-20 09:00:00', '2026-11-20 09:40:00', 'completed', 1240.00, 2),
+ (3, 3, 4, 4, '2026-11-21 10:00:00', '2026-11-21 10:25:00', 'completed',  760.00, 2),
+ (4, 1, 1, 2, '2026-12-08 08:00:00', '2026-12-08 08:45:00', 'scheduled',    0.00, 2);
+
+-- seq matches the stop order of the trip's route
+INSERT INTO stop_arrival (trip_id, seq, sched_arrival, actual_arrival, boarded, departed) VALUES
+ (1, 1, '2026-11-20 08:00:00', '2026-11-20 08:02:00', 30,  0),
+ (1, 2, '2026-11-20 08:20:00', '2026-11-20 08:31:00', 15, 12),
+ (1, 3, '2026-11-20 08:45:00', '2026-11-20 08:58:00',  0, 33),
+ (2, 1, '2026-11-20 09:00:00', '2026-11-20 09:00:00', 25,  0),
+ (2, 2, '2026-11-20 09:40:00', '2026-11-20 09:43:00',  0, 25);
+
+-- one resolved with a refund, one resolved without refund, one still open
+INSERT INTO complaint (complaint_id, passenger_id, trip_id, category, description, filed_at, status,
+                       resolved_by, resolved_at, resolution_note, refund_amount, refund_method, refund_account) VALUES
+ (1, 5, 1, 'late',         'Bus reached Motijheel 13 minutes late.',     '2026-11-20 09:10:00', 'resolved',
+     1, '2026-11-21 11:00:00', 'Delay confirmed; fare refunded.',        24.00, 'bkash', '01711000001'),
+ (2, 6, 2, 'overcrowding', 'Too many standing passengers near Farmgate.', '2026-11-20 10:05:00', 'resolved',
+     1, '2026-11-22 12:30:00', 'Extra bus added in the morning slot.',   NULL,  NULL,    NULL),
+ (3, 7, 3, 'cleanliness',  'Seats were dirty.',                           '2026-11-21 11:00:00', 'open',
+     NULL, NULL, NULL, NULL, NULL, NULL);
+
+INSERT INTO wage_payment (payment_id, driver_id, paid_by, period_month, hours_paid, rate_per_hour, paid_on) VALUES
+ (1, 1, 1, '2026-11', 160.00, 180.00, '2026-12-01'),
+ (2, 2, 1, '2026-11', 150.50, 190.00, '2026-12-01'),
+ (3, 4, 1, '2026-11', 120.00, 200.00, '2026-12-01');
