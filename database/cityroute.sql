@@ -202,11 +202,12 @@ CREATE TABLE wage_payment (
 
 
 -- ---------------------------------------------------------------------
--- 3. TRIGGERS: ROLE CHECKS
---    A foreign key only says "this user exists". It cannot say "this user
---    is a scheduler". These triggers check the user's role before a row is
---    inserted or updated, and refuse it with an error message if it's wrong.
---    (Trip conflict rules are added later with feature F7.)
+-- 3. TRIGGERS
+--    a) Role checks: a foreign key only says "this user exists". It cannot
+--       say "this user is a scheduler". check_role() refuses a row whose
+--       user has the wrong role.
+--    b) F7 rules: trip conflict checks and the driver-leave rule, checked on
+--       INSERT and on UPDATE, so the database itself refuses a bad trip.
 -- ---------------------------------------------------------------------
 DELIMITER $$
 
@@ -243,17 +244,86 @@ CREATE TRIGGER trg_maintenance_log_bi BEFORE INSERT ON maintenance_log FOR EACH 
 CREATE TRIGGER trg_maintenance_log_bu BEFORE UPDATE ON maintenance_log FOR EACH ROW
   CALL check_role(NEW.recorded_by, 'depot', 'NOT_DEPOT_MANAGER: only a depot manager can record a service')$$
 
+-- ---- F7 rules: driver leave ------------------------------------------
+-- Leave cannot be approved while the driver has a scheduled trip in those days.
+CREATE PROCEDURE check_leave(IN p_leave_id INT, IN p_driver INT, IN p_from DATE, IN p_to DATE)
+BEGIN
+  IF EXISTS (SELECT 1 FROM trip
+             WHERE driver_id = p_driver AND status = 'scheduled'
+               AND DATE(sched_start) BETWEEN p_from AND p_to) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'LEAVE_CLASH: the driver has a scheduled trip in these days';
+  END IF;
+END$$
+
 CREATE TRIGGER trg_driver_leave_bi BEFORE INSERT ON driver_leave FOR EACH ROW
-  CALL check_role(NEW.approved_by, 'scheduler', 'NOT_SCHEDULER: only a scheduler can approve leave')$$
+BEGIN
+  CALL check_role(NEW.approved_by, 'scheduler', 'NOT_SCHEDULER: only a scheduler can approve leave');
+  CALL check_leave(NULL, NEW.driver_id, NEW.from_date, NEW.to_date);
+END$$
 
 CREATE TRIGGER trg_driver_leave_bu BEFORE UPDATE ON driver_leave FOR EACH ROW
-  CALL check_role(NEW.approved_by, 'scheduler', 'NOT_SCHEDULER: only a scheduler can approve leave')$$
+BEGIN
+  CALL check_role(NEW.approved_by, 'scheduler', 'NOT_SCHEDULER: only a scheduler can approve leave');
+  CALL check_leave(NEW.leave_id, NEW.driver_id, NEW.from_date, NEW.to_date);
+END$$
+
+-- ---- F7 rules: trip conflict checks (run on INSERT and on UPDATE) ----
+-- Only checked while the trip is 'scheduled' (a cancelled or completed trip
+-- does not block anything). p_trip_id is NULL for a new trip.
+CREATE PROCEDURE check_trip(IN p_trip_id INT, IN p_status VARCHAR(20),
+                            IN p_bus INT, IN p_driver INT,
+                            IN p_start DATETIME, IN p_end DATETIME)
+BEGIN
+  IF p_status = 'scheduled' THEN
+
+    -- 1. the bus must be active (not in maintenance or retired)
+    IF (SELECT status FROM bus WHERE bus_id = p_bus) <> 'active' THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'BUS_NOT_ACTIVE: this bus is in maintenance or retired';
+    END IF;
+
+    -- 2. the bus must not be on another scheduled trip at an overlapping time
+    IF EXISTS (SELECT 1 FROM trip
+               WHERE bus_id = p_bus AND status = 'scheduled'
+                 AND (p_trip_id IS NULL OR trip_id <> p_trip_id)
+                 AND sched_start < p_end AND sched_end > p_start) THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'BUS_BUSY: this bus already has a trip at that time';
+    END IF;
+
+    -- 3. the driver must not be on another scheduled trip at an overlapping time
+    IF EXISTS (SELECT 1 FROM trip
+               WHERE driver_id = p_driver AND status = 'scheduled'
+                 AND (p_trip_id IS NULL OR trip_id <> p_trip_id)
+                 AND sched_start < p_end AND sched_end > p_start) THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'DRIVER_BUSY: this driver already has a trip at that time';
+    END IF;
+
+    -- 4. the driver must not be on approved leave that day
+    IF EXISTS (SELECT 1 FROM driver_leave
+               WHERE driver_id = p_driver
+                 AND DATE(p_start) BETWEEN from_date AND to_date) THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'DRIVER_ON_LEAVE: this driver is on leave that day';
+    END IF;
+
+    -- 5. the driver's licence must still be valid on the trip date
+    IF (SELECT licence_expiry FROM driver WHERE driver_id = p_driver) < DATE(p_start) THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'LICENCE_EXPIRED: the driver''s licence has expired';
+    END IF;
+
+  END IF;
+END$$
 
 CREATE TRIGGER trg_trip_bi BEFORE INSERT ON trip FOR EACH ROW
-  CALL check_role(NEW.created_by, 'scheduler', 'NOT_SCHEDULER: only a scheduler can create a trip')$$
+BEGIN
+  CALL check_role(NEW.created_by, 'scheduler', 'NOT_SCHEDULER: only a scheduler can create a trip');
+  CALL check_trip(NULL, NEW.status, NEW.bus_id, NEW.driver_id, NEW.sched_start, NEW.sched_end);
+END$$
 
 CREATE TRIGGER trg_trip_bu BEFORE UPDATE ON trip FOR EACH ROW
-  CALL check_role(NEW.created_by, 'scheduler', 'NOT_SCHEDULER: only a scheduler can create a trip')$$
+BEGIN
+  CALL check_role(NEW.created_by, 'scheduler', 'NOT_SCHEDULER: only a scheduler can create a trip');
+  CALL check_trip(NEW.trip_id, NEW.status, NEW.bus_id, NEW.driver_id, NEW.sched_start, NEW.sched_end);
+END$$
 
 CREATE TRIGGER trg_complaint_bi BEFORE INSERT ON complaint FOR EACH ROW
   CALL check_role(NEW.resolved_by, 'management', 'NOT_MANAGEMENT: only management can resolve a complaint')$$
@@ -345,12 +415,14 @@ INSERT INTO maintenance_log (service_id, bus_id, service_date, odometer_km, reco
 INSERT INTO fuel_log (fuel_id, bus_id, filled_at, odometer_km, litres) VALUES
  (1, 1, '2026-11-18 07:30:00', 48900, 60.00),
  (2, 2, '2026-11-18 07:45:00', 34100, 45.50),
- (3, 4, '2026-11-19 06:50:00', 22300, 58.00);
+ (3, 4, '2026-11-19 06:50:00', 22300, 58.00),
+ (4, 1, '2026-11-25 07:20:00', 49450, 61.00),
+ (5, 2, '2026-11-26 07:40:00', 34520, 44.00);
 
 INSERT INTO driver (driver_id, name, licence_no, licence_expiry, phone, hourly_wage) VALUES
  (1, 'Jamal Mia',     'DK-0123456', '2028-05-31', '01712345678', 180.00),
  (2, 'Shafiq Rahman', 'DK-0234567', '2027-03-15', '01812345678', 190.00),
- (3, 'Babul Sheikh',  'DK-0345678', '2027-11-30', '01912345678', 175.00),
+ (3, 'Babul Sheikh',  'DK-0345678', '2026-12-01', '01912345678', 175.00),
  (4, 'Rafiq Hasan',   'DK-0456789', '2029-01-20', NULL,          200.00);
 
 INSERT INTO driver_leave (leave_id, driver_id, from_date, to_date, reason, approved_by) VALUES

@@ -5,7 +5,7 @@ nav { background: #1f4e79; color: #fff; padding: 12px 20px; display: flex; gap: 
 nav a { color: #fff; text-decoration: none; }
 nav a:hover { text-decoration: underline; }
 nav .right { margin-left: auto; display: flex; gap: 14px; }
-main { max-width: 900px; margin: 24px auto; padding: 0 16px; }
+main { max-width: 1100px; margin: 24px auto; padding: 0 16px; }
 h1 { margin-top: 0; }
 .card { background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 16px 20px; margin-bottom: 16px; max-width: 480px; }
 main > .card:not(form) { max-width: none; }
