@@ -148,3 +148,5 @@ vite.config.ts.timestamp-*
 # Turbo Repo
 .turbo
 config.php
+# Local database settings (copy of web/config/db.example.php)
+web/config/db.php
