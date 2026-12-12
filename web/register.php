@@ -64,21 +64,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
+$page_title = 'Passenger sign up';
 require __DIR__ . '/includes/header.php';
 ?>
 <h1>Passenger sign up</h1>
+<p class="sub">Create your passenger account.</p>
 
-<?php if ($error): ?><p class="error"><?= e($error) ?></p><?php endif; ?>
+<?php if ($error): ?><div class="callout bad flash"><?= e($error) ?></div><?php endif; ?>
 
-<form method="post" class="card">
-  <label>Full name <input name="full_name" required value="<?= e($_POST['full_name'] ?? '') ?>"></label>
-  <label>Username <input name="username" required value="<?= e($_POST['username'] ?? '') ?>"></label>
-  <label>Phone <input name="phone" required placeholder="01XXXXXXXXX" value="<?= e($_POST['phone'] ?? '') ?>"></label>
-  <label>Email (optional) <input type="email" name="email" value="<?= e($_POST['email'] ?? '') ?>"></label>
-  <label>Password <input type="password" name="password" required></label>
-  <label>Confirm password <input type="password" name="confirm" required></label>
-  <button type="submit">Create account</button>
+<form method="post" class="form card" style="padding:18px">
+  <div class="field"><label>Full name</label><input class="input" name="full_name" required value="<?= e($_POST['full_name'] ?? '') ?>"></div>
+  <div class="form-row">
+    <div class="field"><label>Username</label><input class="input" name="username" required value="<?= e($_POST['username'] ?? '') ?>"></div>
+    <div class="field"><label>Phone</label><input class="input" name="phone" required placeholder="01XXXXXXXXX" value="<?= e($_POST['phone'] ?? '') ?>"></div>
+  </div>
+  <div class="field"><label>Email <span class="hint">(optional)</span></label><input class="input" type="email" name="email" value="<?= e($_POST['email'] ?? '') ?>"></div>
+  <div class="form-row">
+    <div class="field"><label>Password</label><input class="input" type="password" name="password" required></div>
+    <div class="field"><label>Confirm password</label><input class="input" type="password" name="confirm" required></div>
+  </div>
+  <button class="btn primary" type="submit">Create account</button>
 </form>
-<p>Already have an account? <a href="login.php">Log in</a></p>
-
+<p class="small" style="margin-top:12px">Already have an account? <a href="login.php">Sign in</a></p>
 <?php require __DIR__ . '/includes/footer.php'; ?>
