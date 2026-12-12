@@ -9,7 +9,7 @@ All PHP lives in this `web/` folder. The database script is `../database/cityrou
    `db.php` is in `.gitignore`, so it is never committed.
 3. XAMPP Control Panel: start **Apache** and **MySQL**.
 4. http://localhost/phpmyadmin → **Import** → choose `database/cityroute.sql` → **Import/Go**.
-   This creates the `cityroute` database: 16 tables, triggers (role checks + F7 rules), sample data.
+   This creates the `cityroute` database: 16 tables, triggers (role checks + F1 and F7 rules), sample data.
    Re-importing resets the database to the sample data.
 5. Open http://localhost/CSE370-Project_G6/web/
 
@@ -35,7 +35,7 @@ web/
 ├── logout.php
 ├── dashboard.php        → first page after login, depends on role
 ├── stops.php, routes.php, route_view.php      → F1 Routes and stops (management)
-├── buses.php, bus_view.php                    → F4 Buses and maintenance + F5 Fuel (depot manager)
+├── buses.php, bus_view.php                    → F4 Buses and maintenance (depot manager)
 ├── trips.php, trip_view.php, leave.php        → F7 Trip scheduling (scheduler)
 ├── config/
 │   ├── db.example.php   → committed template
@@ -50,6 +50,6 @@ web/
 ## Progress
 - [x] Step 1: login, passenger sign-up, logout, role-based dashboard
 - [x] F1 Routes and stops (management)            → docs/guides/01_F1_Routes_and_Stops.md
-- [x] F4 Buses and maintenance + F5 Fuel (depot)  → docs/guides/02_F4_F5_Buses_Maintenance_Fuel.md
+- [x] F4 Buses and maintenance (depot)            → docs/guides/02_F4_Buses_and_Maintenance.md
 - [x] F7 Trip scheduling with conflict checks     → docs/guides/03_F7_Trip_Scheduling.md
 Start with docs/guides/00_START_HERE.md.

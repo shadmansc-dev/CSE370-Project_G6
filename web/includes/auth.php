@@ -30,7 +30,7 @@ function e($text) {
     return htmlspecialchars((string)$text, ENT_QUOTES, 'UTF-8');
 }
 
-// ---------- Added for the features (F1, F4/F5, F7) ----------
+// ---------- Helpers used by the features (F1, F4, F7) ----------
 
 // Save a one-time message, then send the browser to another page.
 // The message is shown once by header.php. (Pattern: POST -> redirect -> GET,
@@ -52,6 +52,9 @@ function db_error_text(mysqli_sql_exception $ex) {
     }
     if ($ex->getCode() == 1062) {                       // 1062 = UNIQUE constraint
         return 'This value already exists (duplicate).';
+    }
+    if ($ex->getCode() == 1451) {                       // 1451 = row is still used by a foreign key
+        return 'It is still used by other records, so it cannot be deleted.';
     }
     if ($ex->getCode() == 4025) {                       // 4025 = CHECK constraint failed
         return 'A value is not allowed (check constraint).';

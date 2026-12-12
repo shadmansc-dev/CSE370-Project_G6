@@ -37,18 +37,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $error = 'Wrong username or password.';
 }
 
+$page_title = 'Sign in';
 require __DIR__ . '/includes/header.php';
 ?>
-<h1>Login</h1>
+<h1>Sign in</h1>
+<p class="sub">Use your CityRoute account.</p>
 
-<?php if ($error): ?><p class="error"><?= e($error) ?></p><?php endif; ?>
-<?php if (isset($_GET['registered'])): ?><p class="success">Account created. Please log in.</p><?php endif; ?>
+<?php if ($error): ?><div class="callout bad flash"><?= e($error) ?></div><?php endif; ?>
+<?php if (isset($_GET['registered'])): ?><div class="callout good flash">Account created. Please sign in.</div><?php endif; ?>
 
-<form method="post" class="card">
-  <label>Username <input name="username" required value="<?= e($_POST['username'] ?? '') ?>"></label>
-  <label>Password <input type="password" name="password" required></label>
-  <button type="submit">Login</button>
+<form method="post" class="form card" style="padding:18px">
+  <div class="field"><label for="u">Username</label>
+    <input class="input" id="u" name="username" required value="<?= e($_POST['username'] ?? '') ?>"></div>
+  <div class="field"><label for="p">Password</label>
+    <input class="input" id="p" type="password" name="password" required></div>
+  <button class="btn primary" type="submit">Sign in</button>
 </form>
-<p>New passenger? <a href="register.php">Create an account</a></p>
+<p class="small" style="margin-top:12px">New passenger? <a href="register.php">Create an account</a></p>
 
+<table class="demo-table">
+  <tr><td colspan="2" class="muted">Demo accounts</td></tr>
+  <tr><td>Management</td><td class="mono">admin</td></tr>
+  <tr><td>Scheduler</td><td class="mono">scheduler</td></tr>
+  <tr><td>Depot manager</td><td class="mono">depot1 · depot2</td></tr>
+  <tr><td>Passenger</td><td class="mono">tanvir</td></tr>
+</table>
 <?php require __DIR__ . '/includes/footer.php'; ?>

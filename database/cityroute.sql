@@ -206,7 +206,9 @@ CREATE TABLE wage_payment (
 --    a) Role checks: a foreign key only says "this user exists". It cannot
 --       say "this user is a scheduler". check_role() refuses a row whose
 --       user has the wrong role.
---    b) F7 rules: trip conflict checks and the driver-leave rule, checked on
+--    b) F1 rules: the stops of a route that has trips are locked, and a
+--       route keeps at least 2 stops.
+--    c) F7 rules: trip conflict checks and the driver-leave rule, checked on
 --       INSERT and on UPDATE, so the database itself refuses a bad trip.
 -- ---------------------------------------------------------------------
 DELIMITER $$
@@ -243,6 +245,36 @@ CREATE TRIGGER trg_maintenance_log_bi BEFORE INSERT ON maintenance_log FOR EACH 
 
 CREATE TRIGGER trg_maintenance_log_bu BEFORE UPDATE ON maintenance_log FOR EACH ROW
   CALL check_role(NEW.recorded_by, 'depot', 'NOT_DEPOT_MANAGER: only a depot manager can record a service')$$
+
+-- ---- F1 rules: a route's stop list ----------------------------------
+-- Trips copy their route's stop list (stop_arrival.seq = route_stop.seq), so the
+-- stops of a route that already has trips must not change. A route without
+-- trips (for example a newly created one) can be edited freely.
+CREATE PROCEDURE check_route_unlocked(IN p_route INT)
+BEGIN
+  IF EXISTS (SELECT 1 FROM trip WHERE route_id = p_route) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'ROUTE_HAS_TRIPS: this route already has trips, so its stops cannot be changed';
+  END IF;
+END$$
+
+CREATE TRIGGER trg_route_stop_bi BEFORE INSERT ON route_stop FOR EACH ROW
+  CALL check_route_unlocked(NEW.route_id)$$
+
+CREATE TRIGGER trg_route_stop_bu BEFORE UPDATE ON route_stop FOR EACH ROW
+  CALL check_route_unlocked(NEW.route_id)$$
+
+-- Deleting one stop: the route must keep at least 2 stops (ROUTE is total in Has_Stop).
+-- (Deleting a whole route removes its stops through ON DELETE CASCADE; foreign-key
+--  cascades do not fire triggers, so that is allowed.)
+CREATE TRIGGER trg_route_stop_bd BEFORE DELETE ON route_stop FOR EACH ROW
+BEGIN
+  CALL check_route_unlocked(OLD.route_id);
+  IF (SELECT COUNT(*) FROM route_stop WHERE route_id = OLD.route_id) <= 2 THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'MIN_TWO_STOPS: a route must keep at least 2 stops';
+  END IF;
+END$$
 
 -- ---- F7 rules: driver leave ------------------------------------------
 -- Leave cannot be approved while the driver has a scheduled trip in those days.
@@ -379,33 +411,71 @@ INSERT INTO bus (bus_id, reg_no, model, capacity, status, depot_id, service_km_l
  (4, 'DHAKA-METRO-BA-11-0004', 'Ashok Leyland Viking', 52, 'active',      3, 10000, 90);
 
 INSERT INTO route (route_id, code, name) VALUES
- (1, 'R1', 'Gulshan 1 - Motijheel'),
- (2, 'R2', 'Mirpur 10 - Farmgate'),
- (3, 'R3', 'Mohakhali - Farmgate');
+ (1, 'R1', 'Gulshan 2 - Motijheel'),
+ (2, 'R2', 'Mirpur 10 - Shahbag'),
+ (3, 'R3', 'Uttara - Mohakhali'),
+ (4, 'R4', 'Badda - Motijheel');
 
+-- 22 stops: 20 are used by routes, 2 (Mirpur 1, Dhanmondi 27) are not used yet
 INSERT INTO stop (stop_id, name) VALUES
- (1, 'Gulshan 1'),
- (2, 'Mohakhali'),
- (3, 'Motijheel'),
- (4, 'Mirpur 10'),
- (5, 'Farmgate');
+ (1, 'Gulshan 2'),
+ (2, 'Gulshan 1'),
+ (3, 'Mohakhali'),
+ (4, 'Farmgate'),
+ (5, 'Shahbag'),
+ (6, 'Motijheel'),
+ (7, 'Mirpur 10'),
+ (8, 'Agargaon'),
+ (9, 'Bijoy Sarani'),
+ (10, 'Karwan Bazar'),
+ (11, 'Uttara'),
+ (12, 'Airport'),
+ (13, 'Khilkhet'),
+ (14, 'Kuril'),
+ (15, 'Banani'),
+ (16, 'Badda'),
+ (17, 'Rampura'),
+ (18, 'Malibagh'),
+ (19, 'Kakrail'),
+ (20, 'Paltan'),
+ (21, 'Mirpur 1'),
+ (22, 'Dhanmondi 27');
 
--- every route has at least 2 stops (ROUTE is total in Has_Stop); first stop distance = 0
+-- 6 stops per route (ROUTE is total in Has_Stop); first stop distance = 0
+-- R1, R2, R3 have trips (their stops are locked); R4 has no trips (fully editable)
 INSERT INTO route_stop (route_id, seq, stop_id, dist_from_prev_km) VALUES
- (1, 1, 1, 0.00),
- (1, 2, 2, 3.50),
- (1, 3, 3, 6.00),
- (2, 1, 4, 0.00),
- (2, 2, 5, 7.50),
- (3, 1, 2, 0.00),
- (3, 2, 5, 4.00);
+ (1, 1,  1, 0.00),
+ (1, 2,  2, 1.50),
+ (1, 3,  3, 2.80),
+ (1, 4,  4, 3.20),
+ (1, 5,  5, 2.60),
+ (1, 6,  6, 3.40),
+ (2, 1,  7, 0.00),
+ (2, 2,  8, 3.00),
+ (2, 3,  9, 2.20),
+ (2, 4,  4, 1.50),
+ (2, 5, 10, 1.00),
+ (2, 6,  5, 1.80),
+ (3, 1, 11, 0.00),
+ (3, 2, 12, 3.50),
+ (3, 3, 13, 2.00),
+ (3, 4, 14, 2.20),
+ (3, 5, 15, 3.00),
+ (3, 6,  3, 2.00),
+ (4, 1, 16, 0.00),
+ (4, 2, 17, 2.50),
+ (4, 3, 18, 2.00),
+ (4, 4, 19, 1.50),
+ (4, 5, 20, 1.20),
+ (4, 6,  6, 1.30);
 
 -- every route has a fare rate (ROUTE is total in Priced_By); route 1 shows a rate change
 INSERT INTO fare_rate (rate_id, route_id, rate_per_km, min_fare, valid_from, valid_to, set_by) VALUES
  (1, 1, 2.20, 10.00, '2026-01-01', '2026-06-30', 1),
  (2, 1, 2.45, 10.00, '2026-07-01', NULL,         1),
  (3, 2, 2.45, 10.00, '2026-07-01', NULL,         1),
- (4, 3, 2.50, 12.00, '2026-07-01', NULL,         1);
+ (4, 3, 2.50, 12.00, '2026-07-01', NULL,         1),
+ (5, 4, 2.45, 10.00, '2026-07-01', NULL,         1);
 
 INSERT INTO maintenance_log (service_id, bus_id, service_date, odometer_km, recorded_by) VALUES
  (1, 1, '2026-09-15', 45200, 3),
@@ -430,20 +500,40 @@ INSERT INTO driver_leave (leave_id, driver_id, from_date, to_date, reason, appro
  (2, 1, '2026-12-01', '2026-12-03', 'Sick',         2),
  (3, 4, '2026-12-20', '2026-12-24', 'Vacation',     2);
 
+
 -- created_by = the scheduler; trip 4 is not run yet
 INSERT INTO trip (trip_id, route_id, bus_id, driver_id, sched_start, sched_end, status, fare_revenue, created_by) VALUES
- (1, 1, 1, 1, '2026-11-20 08:00:00', '2026-11-20 08:45:00', 'completed', 1850.00, 2),
+ (1, 1, 1, 1, '2026-11-20 08:00:00', '2026-11-20 08:50:00', 'completed', 1850.00, 2),
  (2, 2, 2, 2, '2026-11-20 09:00:00', '2026-11-20 09:40:00', 'completed', 1240.00, 2),
- (3, 3, 4, 4, '2026-11-21 10:00:00', '2026-11-21 10:25:00', 'completed',  760.00, 2),
- (4, 1, 1, 2, '2026-12-08 08:00:00', '2026-12-08 08:45:00', 'scheduled',    0.00, 2);
+ (3, 3, 4, 4, '2026-11-21 10:00:00', '2026-11-21 10:45:00', 'completed',  760.00, 2),
+ (4, 1, 1, 2, '2026-12-28 08:00:00', '2026-12-28 08:50:00', 'scheduled',    0.00, 2);
 
--- seq matches the stop order of the trip's route
+-- one row per stop of the trip's route (seq matches route_stop.seq)
 INSERT INTO stop_arrival (trip_id, seq, sched_arrival, actual_arrival, boarded, departed) VALUES
  (1, 1, '2026-11-20 08:00:00', '2026-11-20 08:02:00', 30,  0),
- (1, 2, '2026-11-20 08:20:00', '2026-11-20 08:31:00', 15, 12),
- (1, 3, '2026-11-20 08:45:00', '2026-11-20 08:58:00',  0, 33),
+ (1, 2, '2026-11-20 08:06:00', '2026-11-20 08:10:00', 12,  6),
+ (1, 3, '2026-11-20 08:16:00', '2026-11-20 08:23:00', 15, 14),
+ (1, 4, '2026-11-20 08:28:00', '2026-11-20 08:37:00',  8, 18),
+ (1, 5, '2026-11-20 08:37:00', '2026-11-20 08:48:00',  5, 12),
+ (1, 6, '2026-11-20 08:50:00', '2026-11-20 09:03:00',  0, 20),
  (2, 1, '2026-11-20 09:00:00', '2026-11-20 09:00:00', 25,  0),
- (2, 2, '2026-11-20 09:40:00', '2026-11-20 09:43:00',  0, 25);
+ (2, 2, '2026-11-20 09:13:00', '2026-11-20 09:14:00', 10,  5),
+ (2, 3, '2026-11-20 09:22:00', '2026-11-20 09:24:00',  6,  8),
+ (2, 4, '2026-11-20 09:28:00', '2026-11-20 09:30:00',  9, 10),
+ (2, 5, '2026-11-20 09:32:00', '2026-11-20 09:35:00',  4,  9),
+ (2, 6, '2026-11-20 09:40:00', '2026-11-20 09:43:00',  0, 22),
+ (3, 1, '2026-11-21 10:00:00', '2026-11-21 10:01:00', 20,  0),
+ (3, 2, '2026-11-21 10:12:00', '2026-11-21 10:14:00',  8,  4),
+ (3, 3, '2026-11-21 10:19:00', '2026-11-21 10:21:00',  5,  6),
+ (3, 4, '2026-11-21 10:27:00', '2026-11-21 10:30:00',  6,  9),
+ (3, 5, '2026-11-21 10:38:00', '2026-11-21 10:42:00',  3, 10),
+ (3, 6, '2026-11-21 10:45:00', '2026-11-21 10:49:00',  0, 13),
+ (4, 1, '2026-12-28 08:00:00', NULL,  0,  0),
+ (4, 2, '2026-12-28 08:06:00', NULL,  0,  0),
+ (4, 3, '2026-12-28 08:16:00', NULL,  0,  0),
+ (4, 4, '2026-12-28 08:28:00', NULL,  0,  0),
+ (4, 5, '2026-12-28 08:37:00', NULL,  0,  0),
+ (4, 6, '2026-12-28 08:50:00', NULL,  0,  0);
 
 -- one resolved with a refund, one resolved without refund, one still open
 INSERT INTO complaint (complaint_id, passenger_id, trip_id, category, description, filed_at, status,
