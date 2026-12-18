@@ -179,6 +179,16 @@ CREATE TABLE complaint (
   refund_amount   DECIMAL(8,2) NULL,
   refund_method   ENUM('cash','bkash','nagad','bank') NULL,
   refund_account  VARCHAR(40) NULL,
+  -- F6: open = nothing filled in; resolved = who, when and a note are all filled in
+  CONSTRAINT chk_complaint_status CHECK (
+       (status = 'open'     AND resolved_by IS NULL     AND resolved_at IS NULL)
+    OR (status = 'resolved' AND resolved_by IS NOT NULL AND resolved_at IS NOT NULL AND resolution_note IS NOT NULL)),
+  -- F6: refund (composite attribute) = all three parts empty, or a full refund on a
+  --     resolved complaint (account needed unless the method is cash)
+  CONSTRAINT chk_complaint_refund CHECK (
+       (refund_amount IS NULL AND refund_method IS NULL AND refund_account IS NULL)
+    OR (status = 'resolved' AND refund_amount > 0 AND refund_method IS NOT NULL
+        AND (refund_method = 'cash' OR refund_account IS NOT NULL))),
   FOREIGN KEY (passenger_id) REFERENCES passenger(passenger_id),
   FOREIGN KEY (trip_id)      REFERENCES trip(trip_id) ON DELETE CASCADE,
   FOREIGN KEY (resolved_by)  REFERENCES app_user(user_id)
@@ -202,6 +212,19 @@ CREATE TABLE wage_payment (
 
 
 -- ---------------------------------------------------------------------
+-- 2b. VIEW (F9 Daily overview)
+--    A view is a saved SELECT that can be read like a table. This one adds
+--    each trip's worst delay (in minutes) at any of its stops.
+-- ---------------------------------------------------------------------
+CREATE VIEW v_trip_delay AS
+SELECT t.trip_id, t.route_id, t.bus_id, t.driver_id, t.sched_start, t.sched_end, t.status,
+       (SELECT MAX(TIMESTAMPDIFF(MINUTE, sa.sched_arrival, sa.actual_arrival))
+          FROM stop_arrival sa
+         WHERE sa.trip_id = t.trip_id) AS max_delay_min
+FROM trip t;
+
+
+-- ---------------------------------------------------------------------
 -- 3. TRIGGERS
 --    a) Role checks: a foreign key only says "this user exists". It cannot
 --       say "this user is a scheduler". check_role() refuses a row whose
@@ -210,6 +233,10 @@ CREATE TABLE wage_payment (
 --       route keeps at least 2 stops.
 --    c) F7 rules: trip conflict checks and the driver-leave rule, checked on
 --       INSERT and on UPDATE, so the database itself refuses a bad trip.
+--    d) F8 rules: max 8 hours per day and min 10 hours rest (inside check_trip),
+--       wages only for an ended month.
+--    e) F5 rule: fuel odometer must increase.  F6 rules: complaint only about a
+--       started trip; a resolved complaint is final.
 -- ---------------------------------------------------------------------
 DELIMITER $$
 
@@ -300,7 +327,8 @@ BEGIN
   CALL check_leave(NEW.leave_id, NEW.driver_id, NEW.from_date, NEW.to_date);
 END$$
 
--- ---- F7 rules: trip conflict checks (run on INSERT and on UPDATE) ----
+-- ---- F7 + F8 rules: trip checks (run on INSERT and on UPDATE) --------
+-- Rules 1-5 are F7 (conflicts), rules 6-7 are F8 (driver duty rules).
 -- Only checked while the trip is 'scheduled' (a cancelled or completed trip
 -- does not block anything). p_trip_id is NULL for a new trip.
 CREATE PROCEDURE check_trip(IN p_trip_id INT, IN p_status VARCHAR(20),
@@ -342,6 +370,28 @@ BEGIN
       SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'LICENCE_EXPIRED: the driver''s licence has expired';
     END IF;
 
+    -- 6. (F8) at most 8 working hours (480 minutes) per driver per day
+    IF (SELECT COALESCE(SUM(TIMESTAMPDIFF(MINUTE, sched_start, sched_end)), 0)
+          FROM trip
+         WHERE driver_id = p_driver AND status <> 'cancelled'
+           AND DATE(sched_start) = DATE(p_start)
+           AND (p_trip_id IS NULL OR trip_id <> p_trip_id))
+       + TIMESTAMPDIFF(MINUTE, p_start, p_end) > 480 THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'MAX_HOURS: the driver would work more than 8 hours that day';
+    END IF;
+
+    -- 7. (F8) at least 10 hours of rest between shifts on different days:
+    --    no trip on another day may end less than 10 h before this one starts,
+    --    or start less than 10 h after this one ends
+    IF EXISTS (SELECT 1 FROM trip
+               WHERE driver_id = p_driver AND status <> 'cancelled'
+                 AND (p_trip_id IS NULL OR trip_id <> p_trip_id)
+                 AND DATE(sched_start) <> DATE(p_start)
+                 AND sched_end   > p_start - INTERVAL 10 HOUR
+                 AND sched_start < p_end   + INTERVAL 10 HOUR) THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'MIN_REST: the driver needs at least 10 hours of rest between shifts';
+    END IF;
+
   END IF;
 END$$
 
@@ -357,14 +407,42 @@ BEGIN
   CALL check_trip(NEW.trip_id, NEW.status, NEW.bus_id, NEW.driver_id, NEW.sched_start, NEW.sched_end);
 END$$
 
+-- ---- F5 rule: fuel odometer must go up ---------------------------------
+-- A new fill's odometer must be higher than every earlier fill of that bus.
+CREATE TRIGGER trg_fuel_log_bi BEFORE INSERT ON fuel_log FOR EACH ROW
+BEGIN
+  IF NEW.odometer_km <= (SELECT COALESCE(MAX(odometer_km), -1) FROM fuel_log WHERE bus_id = NEW.bus_id) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'ODOMETER_NOT_INCREASING: the odometer must be higher than the last fill';
+  END IF;
+END$$
+
+-- ---- F6 rules: complaints ----------------------------------------------
+-- A complaint can only be about a trip that had already started, and a
+-- resolved complaint is final (it cannot be changed again).
 CREATE TRIGGER trg_complaint_bi BEFORE INSERT ON complaint FOR EACH ROW
-  CALL check_role(NEW.resolved_by, 'management', 'NOT_MANAGEMENT: only management can resolve a complaint')$$
+BEGIN
+  CALL check_role(NEW.resolved_by, 'management', 'NOT_MANAGEMENT: only management can resolve a complaint');
+  IF (SELECT sched_start FROM trip WHERE trip_id = NEW.trip_id) > NEW.filed_at THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'TRIP_NOT_STARTED: you can only complain about a trip that has started';
+  END IF;
+END$$
 
 CREATE TRIGGER trg_complaint_bu BEFORE UPDATE ON complaint FOR EACH ROW
-  CALL check_role(NEW.resolved_by, 'management', 'NOT_MANAGEMENT: only management can resolve a complaint')$$
+BEGIN
+  CALL check_role(NEW.resolved_by, 'management', 'NOT_MANAGEMENT: only management can resolve a complaint');
+  IF OLD.status = 'resolved' THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'ALREADY_RESOLVED: a resolved complaint cannot be changed';
+  END IF;
+END$$
 
+-- ---- F8 rule: wages are paid only for a month that has ended ------------
 CREATE TRIGGER trg_wage_payment_bi BEFORE INSERT ON wage_payment FOR EACH ROW
-  CALL check_role(NEW.paid_by, 'management', 'NOT_MANAGEMENT: only management can pay wages')$$
+BEGIN
+  CALL check_role(NEW.paid_by, 'management', 'NOT_MANAGEMENT: only management can pay wages');
+  IF NEW.period_month >= DATE_FORMAT(CURDATE(), '%Y-%m') THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'MONTH_NOT_ENDED: wages can only be paid for a month that has ended';
+  END IF;
+END$$
 
 CREATE TRIGGER trg_wage_payment_bu BEFORE UPDATE ON wage_payment FOR EACH ROW
   CALL check_role(NEW.paid_by, 'management', 'NOT_MANAGEMENT: only management can pay wages')$$
@@ -487,7 +565,9 @@ INSERT INTO fuel_log (fuel_id, bus_id, filled_at, odometer_km, litres) VALUES
  (2, 2, '2026-11-18 07:45:00', 34100, 45.50),
  (3, 4, '2026-11-19 06:50:00', 22300, 58.00),
  (4, 1, '2026-11-25 07:20:00', 49450, 61.00),
- (5, 2, '2026-11-26 07:40:00', 34520, 44.00);
+ (5, 2, '2026-11-26 07:40:00', 34520, 44.00),
+ (6, 3, '2026-08-22 07:10:00', 60600, 58.00),
+ (7, 3, '2026-08-30 07:15:00', 60950, 61.50);
 
 INSERT INTO driver (driver_id, name, licence_no, licence_expiry, phone, hourly_wage) VALUES
  (1, 'Jamal Mia',     'DK-0123456', '2028-05-31', '01712345678', 180.00),
@@ -545,7 +625,8 @@ INSERT INTO complaint (complaint_id, passenger_id, trip_id, category, descriptio
  (3, 7, 3, 'cleanliness',  'Seats were dirty.',                           '2026-11-21 11:00:00', 'open',
      NULL, NULL, NULL, NULL, NULL, NULL);
 
+-- hours_paid = the driver's completed trip hours in that month (trip 1: 50 min, trip 2: 40 min).
+-- Rafiq Hasan's November (trip 3, 45 min) is NOT paid yet, so F8 can show "Pay".
 INSERT INTO wage_payment (payment_id, driver_id, paid_by, period_month, hours_paid, rate_per_hour, paid_on) VALUES
- (1, 1, 1, '2026-11', 160.00, 180.00, '2026-12-01'),
- (2, 2, 1, '2026-11', 150.50, 190.00, '2026-12-01'),
- (3, 4, 1, '2026-11', 120.00, 200.00, '2026-12-01');
+ (1, 1, 1, '2026-11', 0.83, 180.00, '2026-12-01'),
+ (2, 2, 1, '2026-11', 0.67, 190.00, '2026-12-01');
