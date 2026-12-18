@@ -20,6 +20,7 @@ if ($user['role'] === 'management') {
     $kpis[] = ['Routes', one_number($conn, 'SELECT COUNT(*) FROM route'), 'routes.php'];
     $kpis[] = ['Stops', one_number($conn, 'SELECT COUNT(*) FROM stop'), 'stops.php'];
     $kpis[] = ['Routes locked (have trips)', one_number($conn, 'SELECT COUNT(DISTINCT route_id) FROM trip'), 'routes.php'];
+    $kpis[] = ['Open complaints', one_number($conn, "SELECT COUNT(*) FROM complaint WHERE status = 'open'"), 'complaints.php'];
 }
 if ($user['role'] === 'depot') {
     $kpis[] = ['My depots', one_number($conn, 'SELECT COUNT(*) FROM depot WHERE manager_id = ?', $me), 'buses.php'];
@@ -32,6 +33,7 @@ if ($user['role'] === 'scheduler') {
     $kpis[] = ['Expired licences', one_number($conn, 'SELECT COUNT(*) FROM driver WHERE licence_expiry < CURDATE()'), 'leave.php'];
 }
 if ($user['role'] === 'passenger') {
+    $kpis[] = ['My complaints', one_number($conn, 'SELECT COUNT(*) FROM complaint WHERE passenger_id = ?', $me), 'my_complaints.php'];
     // JOIN of the superclass (app_user) and subclass (passenger) tables
     $stmt = $conn->prepare('SELECT u.full_name, u.username, p.phone, p.email
                             FROM app_user u
