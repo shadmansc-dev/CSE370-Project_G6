@@ -1,13 +1,10 @@
 <?php
-// leave.php — F7 Trip scheduling (scheduler): approve driver leave + see drivers.
-// Tables used: driver_leave, driver, app_user
-// Rule (trigger trg_driver_leave_bi, procedure check_leave): leave is refused
-// if the driver already has a scheduled trip on one of those days.
+
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
 $user = require_login(['scheduler']);
 
-// ---------- 1. Approve a leave ----------
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $driver_id = (int)$_POST['driver_id'];
     $from      = $_POST['from_date'];
@@ -28,7 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// ---------- 2. Read data ----------
+
 $leaves = $conn->query(
     'SELECT l.leave_id, d.name AS driver_name, l.from_date, l.to_date, l.reason, u.full_name AS approved_by_name
      FROM driver_leave l

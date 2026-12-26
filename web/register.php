@@ -1,9 +1,5 @@
 <?php
-// register.php — passenger self sign-up.
-// Staff accounts (management, scheduler, depot) are created in database/cityroute.sql.
-// A passenger is a SUBCLASS of app_user, so sign-up inserts into TWO tables:
-//   app_user  (username, name, role='passenger', password)
-//   passenger (passenger_id = the new user_id, phone, email)
+
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
 
@@ -17,7 +13,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $password  = $_POST['password'] ?? '';
     $confirm   = $_POST['confirm'] ?? '';
 
-    // ---- 1. Check the input ----
+    
     if ($full_name === '' || $username === '' || $phone === '') {
         $error = 'Name, username and phone are required.';
     } elseif (!preg_match('/^01[3-9][0-9]{8}$/', $phone)) {
@@ -29,8 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($password !== $confirm) {
         $error = 'Passwords do not match.';
     } else {
-        // ---- 2. Insert into both tables inside ONE transaction ----
-        // If the second insert fails, the first is undone (all or nothing).
+        
         $conn->begin_transaction();
         try {
             $hash = password_hash($password, PASSWORD_DEFAULT);
@@ -52,7 +47,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         } catch (mysqli_sql_exception $ex) {
             $conn->rollback();
-            // 1062 = duplicate entry -> the UNIQUE constraint on username or phone
+            
             if ($ex->getCode() == 1062) {
                 $error = strpos($ex->getMessage(), 'phone') !== false
                     ? 'This phone number is already registered.'

@@ -1,10 +1,5 @@
 <?php
-// trip_results.php — F3 Revenue and passenger load (management): record what happened on a trip.
-// For each stop: actual arrival time, people who boarded, people who got off (departed).
-// Plus the fare revenue. Saving marks the trip 'completed'.
-// Checks (PHP): counts not negative, nobody gets off who isn't on the bus (on board never
-// below 0), everyone is off at the last stop, times in order and not before the trip start.
-// Tables used: trip, stop_arrival, route_stop, stop, route, bus
+
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
 $user = require_login(['management']);
@@ -12,7 +7,7 @@ $user = require_login(['management']);
 $trip_id = (int)($_GET['id'] ?? 0);
 $here = "trip_results.php?id=$trip_id";
 
-// ---------- 0. Load the trip: it must be scheduled and already started ----------
+
 $stmt = $conn->prepare("SELECT t.*, r.code, r.name AS route_name, b.reg_no, b.capacity
                         FROM trip t JOIN route r ON r.route_id = t.route_id JOIN bus b ON b.bus_id = t.bus_id
                         WHERE t.trip_id = ? AND t.status = 'scheduled' AND t.sched_start <= NOW()");
@@ -23,7 +18,7 @@ if (!$trip) {
     flash_and_go('error', 'That trip cannot take results (not started yet, or already completed/cancelled).', 'revenue.php');
 }
 
-// The trip's stops: its stop_arrival rows, with the stop names through the route
+
 $stmt = $conn->prepare('SELECT sa.seq, s.name, sa.sched_arrival
                         FROM stop_arrival sa
                         JOIN route_stop rs ON rs.route_id = ? AND rs.seq = sa.seq
@@ -34,11 +29,11 @@ $stmt->execute();
 $stops = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $trip_date = substr($trip['sched_start'], 0, 10);
 
-// ---------- 1. Save the results ----------
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $revenue = (float)$_POST['fare_revenue'];
-    $rows = [];                       // checked values per stop
-    $on_bus = 0;                      // running count of people on the bus
+    $rows = [];                       
+    $on_bus = 0;                      
     $last_time = $trip['sched_start'];
     $n = count($stops);
 
@@ -57,7 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($actual < $last_time) {
             flash_and_go('error', "Stop $seq: the arrival time cannot be before the trip start or the previous stop.", $here);
         }
-        // people get off first, then get on: you cannot drop more people than are on the bus
+        
         if ($departed > $on_bus) {
             flash_and_go('error', "Stop $seq: $departed people cannot get off; only $on_bus are on the bus.", $here);
         }
@@ -72,7 +67,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash_and_go('error', 'Revenue cannot be negative.', $here);
     }
 
-    // all checks passed: save everything in ONE transaction
+    
     $conn->begin_transaction();
     try {
         $upd = $conn->prepare('UPDATE stop_arrival SET actual_arrival = ?, boarded = ?, departed = ?

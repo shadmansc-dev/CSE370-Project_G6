@@ -1,16 +1,11 @@
 <?php
-// fuel.php — F5 Fuel and efficiency (depot manager): buses of MY depots only.
-//   * record a fuel fill-up (bus, time, odometer, litres)
-//   * rank my buses by km per litre (best first)
-//   * fuel history with km since the previous fill
-// Rules: litres > 0 (CHECK), odometer higher than the bus's last fill (trigger trg_fuel_log_bi).
-// Tables used: fuel_log, bus, depot
+
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
 $user = require_login(['depot']);
 $me = $user['user_id'];
 
-// My buses (Manages DEPOT, Houses BUS), with each bus's last fill reading
+
 $stmt = $conn->prepare("SELECT b.bus_id, b.reg_no, b.status,
                                (SELECT MAX(f.odometer_km) FROM fuel_log f WHERE f.bus_id = b.bus_id) AS last_fill_km
                         FROM bus b JOIN depot d ON d.depot_id = b.depot_id
@@ -18,12 +13,12 @@ $stmt = $conn->prepare("SELECT b.bus_id, b.reg_no, b.status,
 $stmt->bind_param('i', $me);
 $stmt->execute();
 $my_buses = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-$by_id = array_column($my_buses, null, 'bus_id');      // bus_id => row
+$by_id = array_column($my_buses, null, 'bus_id');      
 
-// ---------- 1. Record a fill-up ----------
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $bus_id    = (int)$_POST['bus_id'];
-    $filled_at = str_replace('T', ' ', $_POST['filled_at']) . ':00';     // from <input type="datetime-local">
+    $filled_at = str_replace('T', ' ', $_POST['filled_at']) . ':00';     
     $odometer  = (int)$_POST['odometer_km'];
     $litres    = (float)$_POST['litres'];
 
@@ -37,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash_and_go('error', 'The fill time cannot be in the future.', 'fuel.php');
     }
     try {
-        // the trigger refuses an odometer that is not higher than the last fill
+        
         $stmt = $conn->prepare('INSERT INTO fuel_log (bus_id, filled_at, odometer_km, litres) VALUES (?, ?, ?, ?)');
         $stmt->bind_param('isid', $bus_id, $filled_at, $odometer, $litres);
         $stmt->execute();
@@ -47,11 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// ---------- 2. Ranking: km per litre for each of my buses ----------
-// LAG() looks at the PREVIOUS fill of the same bus (PARTITION BY bus, ORDER BY time):
-//   km for this fill = this odometer - previous odometer
-// The first fill of a bus has no previous fill, so its km is NULL and is skipped.
-// RANK() numbers the buses from best (1) to worst.
+
 $stmt = $conn->prepare(
     "WITH legs AS (
          SELECT f.bus_id, f.litres,
@@ -71,7 +62,7 @@ $stmt->bind_param('i', $me);
 $stmt->execute();
 $ranking = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 
-// ---------- 3. Fuel history of my buses (newest first) ----------
+
 $stmt = $conn->prepare(
     "SELECT x.* FROM (
          SELECT b.reg_no, f.filled_at, f.odometer_km, f.litres,

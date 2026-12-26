@@ -1,10 +1,5 @@
 <?php
-// complaints.php — F6 Passenger complaints (management): see all complaints and resolve them,
-// with an optional refund (amount, method, account = the composite attribute "refund").
-// Rules: a note is required; refund needs amount > 0 and a method; an account unless cash
-//        (PHP + CHECK chk_complaint_refund); only management resolves, and a resolved
-//        complaint is final (trigger trg_complaint_bu).
-// Tables used: complaint, passenger, app_user, trip, route, bus, driver
+
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
 $user = require_login(['management']);
@@ -15,7 +10,7 @@ $filter = $_GET['status'] ?? 'open';
 if (!in_array($filter, ['open', 'resolved', 'all'])) { $filter = 'open'; }
 $here = "complaints.php?status=$filter";
 
-// ---------- 1. Resolve a complaint ----------
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $complaint_id = (int)$_POST['complaint_id'];
     $note    = trim($_POST['resolution_note'] ?? '');
@@ -36,7 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         elseif ($account === '') { flash_and_go('error', 'An account number is needed for ' . $method . '.', $here); }
     }
     try {
-        // WHERE status = 'open': only open complaints are changed
+        
         $stmt = $conn->prepare("UPDATE complaint
                                 SET status = 'resolved', resolved_by = ?, resolved_at = NOW(), resolution_note = ?,
                                     refund_amount = ?, refund_method = ?, refund_account = ?
@@ -52,7 +47,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// ---------- 2. Complaints list (with passenger, trip, route, bus, driver) ----------
+
 $where = $filter === 'all' ? '' : 'WHERE c.status = ?';
 $stmt = $conn->prepare(
     "SELECT c.*, u.full_name AS passenger_name, p.phone, r.code, t.sched_start,
@@ -71,7 +66,7 @@ if ($filter !== 'all') { $stmt->bind_param('s', $filter); }
 $stmt->execute();
 $list = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 
-// ---------- 3. Summary: complaints per category (GROUP BY) ----------
+
 $summary = $conn->query(
     "SELECT category, COUNT(*) AS total, SUM(status = 'open') AS open_count,
             COALESCE(SUM(refund_amount), 0) AS refunded
