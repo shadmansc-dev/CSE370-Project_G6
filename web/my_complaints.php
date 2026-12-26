@@ -1,18 +1,14 @@
 <?php
-// my_complaints.php — F6 Passenger complaints (passenger): file a complaint about a trip and
-// see the replies and refunds. A passenger sees ONLY their own complaints.
-// Rules: the trip must have started (PHP list + trigger trg_complaint_bi),
-//        category from a fixed list (ENUM), description 10-500 characters.
-// Tables used: complaint, trip, route, bus, passenger, app_user
+
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
 $user = require_login(['passenger']);
-$me = $user['user_id'];                          // = passenger_id (the subclass shares the key)
+$me = $user['user_id'];                          
 
 $categories = ['late' => 'Late bus', 'rude_staff' => 'Rude staff', 'overcrowding' => 'Overcrowding',
                'cleanliness' => 'Cleanliness', 'safety' => 'Safety', 'fare' => 'Fare problem', 'other' => 'Other'];
 
-// ---------- 1. File a complaint ----------
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $trip_id     = (int)$_POST['trip_id'];
     $category    = $_POST['category'] ?? '';
@@ -25,7 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash_and_go('error', 'Describe the problem in 10 to 500 characters.', 'my_complaints.php');
     }
     try {
-        // filed_at = NOW(); status starts as 'open' (column default)
+        
         $stmt = $conn->prepare('INSERT INTO complaint (passenger_id, trip_id, category, description, filed_at)
                                 VALUES (?, ?, ?, ?, NOW())');
         $stmt->bind_param('iiss', $me, $trip_id, $category, $description);
@@ -36,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// ---------- 2. Trips that can be complained about: started, not cancelled (newest 30) ----------
+
 $trips = $conn->query(
     "SELECT t.trip_id, t.sched_start, r.code, r.name, b.reg_no
      FROM trip t JOIN route r ON r.route_id = t.route_id JOIN bus b ON b.bus_id = t.bus_id
@@ -44,7 +40,7 @@ $trips = $conn->query(
      ORDER BY t.sched_start DESC LIMIT 30"
 )->fetch_all(MYSQLI_ASSOC);
 
-// ---------- 3. My details and my complaints ----------
+
 $stmt = $conn->prepare('SELECT u.full_name, p.phone, p.email FROM app_user u
                         JOIN passenger p ON p.passenger_id = u.user_id WHERE u.user_id = ?');
 $stmt->bind_param('i', $me);

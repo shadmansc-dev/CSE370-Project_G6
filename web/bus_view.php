@@ -1,10 +1,5 @@
 <?php
-// bus_view.php — F4 Buses and maintenance (depot manager): one bus in detail.
-//   * edit the bus (model, capacity, depot, service limits)
-//   * record a service           -> INSERT INTO maintenance_log
-//   * service history
-//   * delete the bus (only if nothing refers to it)
-// Tables used: bus, depot, maintenance_log, fuel_log (odometer readings only), app_user
+
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
 $user = require_login(['depot']);
@@ -13,7 +8,7 @@ $me = $user['user_id'];
 $bus_id = (int)($_GET['id'] ?? 0);
 $here = "bus_view.php?id=$bus_id";
 
-// ---------- 0. Load the bus, only if it is in one of MY depots ----------
+
 $stmt = $conn->prepare('SELECT b.*, d.name AS depot_name,
                                GREATEST(
                                  COALESCE((SELECT MAX(odometer_km) FROM fuel_log        WHERE bus_id = b.bus_id), 0),
@@ -29,13 +24,13 @@ if (!$bus) {
 }
 $odo = (int)$bus['current_odometer'];
 
-// My depots (for the "edit bus" depot dropdown)
+
 $stmt = $conn->prepare('SELECT depot_id, name FROM depot WHERE manager_id = ? ORDER BY name');
 $stmt->bind_param('i', $me);
 $stmt->execute();
 $my_depots = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 
-// ---------- 1. Handle the forms ----------
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
     try {
@@ -45,7 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $date     = $_POST['service_date'];
             $odometer = (int)$_POST['odometer_km'];
 
-            // An odometer never goes backwards, and a service cannot be in the future
+            
             if ($odometer < $odo) {
                 flash_and_go('error', "Odometer cannot be less than the current reading ($odo km).", $here);
             }
@@ -58,7 +53,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->bind_param('isii', $bus_id, $date, $odometer, $me);
             $stmt->execute();
 
-            // optional: the bus is back in service after the maintenance
+            
             if (!empty($_POST['back_to_active'])) {
                 $stmt = $conn->prepare("UPDATE bus SET status = 'active' WHERE bus_id = ?");
                 $stmt->bind_param('i', $bus_id);
@@ -68,7 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash_and_go('success', 'Service recorded.', $here);
         }
 
-        // 1b. Edit the bus
+        
         if ($action === 'edit_bus') {
             $model     = trim($_POST['model']);
             $capacity  = (int)$_POST['capacity'];
@@ -89,8 +84,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash_and_go('success', 'Bus details saved.', $here);
         }
 
-        // 1c. Delete the bus. If it has trips, services or fuel records, the
-        //     foreign keys refuse the delete (error 1451) — retire it instead.
+        
         if ($action === 'delete_bus') {
             $stmt = $conn->prepare('DELETE FROM bus WHERE bus_id = ?');
             $stmt->bind_param('i', $bus_id);
@@ -107,7 +101,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// ---------- 2. Read the service history ----------
+
 $stmt = $conn->prepare('SELECT m.service_date, m.odometer_km, u.full_name AS recorded_by_name
                         FROM maintenance_log m JOIN app_user u ON u.user_id = m.recorded_by
                         WHERE m.bus_id = ? ORDER BY m.service_date DESC, m.service_id DESC');

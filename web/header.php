@@ -1,17 +1,14 @@
 <?php
-// includes/header.php — page layout (frontend only).
-// Logged in  -> sidebar menu (depends on the role) + top bar + content area.
-// Logged out -> two-column login layout.
-// Each page sets $page_title before including this file.
+
 $user  = current_user();
 $title = $page_title ?? 'CityRoute';
 $page  = basename($_SERVER['PHP_SELF']);
 
-// One-time message saved by flash_and_go() (shown once, then removed)
+
 $flash = $_SESSION['flash'] ?? null;
 unset($_SESSION['flash']);
 
-// Small line icons for the menu
+
 $icons = [
     'home'  => '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     'route' => '<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h8"/>',
@@ -33,7 +30,7 @@ function icon($svg) {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' . $svg . '</svg>';
 }
 
-// Menu per role: [file, label, icon, tag]
+
 $menu = [
     'management' => [['routes.php', 'Routes', 'route', 'F1'], ['stops.php', 'Stops', 'stop', 'F1'],
                      ['fares.php', 'Fare calculator', 'fare', 'F2'], ['compare.php', 'Compare routes', 'cmp', 'F2'],
@@ -47,7 +44,7 @@ $menu = [
     'passenger'  => [['my_complaints.php', 'My complaints', 'msg', 'F6'], ['fares.php', 'Fare calculator', 'fare', 'F2'],
                      ['compare.php', 'Compare routes', 'cmp', 'F2']],
 ];
-// Pages that belong to a menu item (for highlighting)
+
 $parent = ['route_view.php' => 'routes.php', 'bus_view.php' => 'buses.php', 'trip_view.php' => 'trips.php',
            'trip_results.php' => 'revenue.php'];
 $active = $parent[$page] ?? $page;

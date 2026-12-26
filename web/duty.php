@@ -1,23 +1,17 @@
 <?php
-// duty.php — F8 Driver duty rules (scheduler and management). Read-only page.
-//   * the two rules (fixed values, checked by the database in procedure check_trip)
-//   * hours of every driver on a chosen day
-//   * violations report: any driver-day that breaks a rule (catches old data)
-// Tables used: driver, trip
+
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
 $user = require_login(['scheduler', 'management']);
 
-// The rule values. They are fixed numbers (the lecturer asked to remove the SETTINGS table),
-// and the SAME numbers are written in the trigger procedure check_trip (rules 6 and 7).
+
 const MAX_HOURS_PER_DAY = 8;
 const MIN_REST_HOURS    = 10;
 
 $day = $_GET['day'] ?? date('Y-m-d');
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $day)) { $day = date('Y-m-d'); }
 
-// ---------- 1. Hours of each driver on the chosen day (cancelled trips don't count) ----------
-// LEFT JOIN keeps drivers with no trips that day (0 hours).
+
 $stmt = $conn->prepare(
     "SELECT d.driver_id, d.name,
             COUNT(t.trip_id) AS trips,
@@ -32,10 +26,7 @@ $stmt->bind_param('s', $day);
 $stmt->execute();
 $hours = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 
-// ---------- 2. Violations report ----------
-// days  = one row per driver per day: hours worked, first start, last end
-// gaps  = LAG() brings the PREVIOUS working day's last end onto the same row
-// a row is a violation if hours > 8 or the rest since the previous day's last trip < 10 h
+
 $max_min  = MAX_HOURS_PER_DAY * 60;
 $rest_min = MIN_REST_HOURS * 60;
 $stmt = $conn->prepare(

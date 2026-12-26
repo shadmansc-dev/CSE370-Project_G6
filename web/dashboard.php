@@ -1,11 +1,11 @@
 <?php
-// dashboard.php — first page after login. Shows a few numbers for the user's role.
+
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
-$user = require_login();          // any logged-in role may open this page
+$user = require_login();          
 $me = $user['user_id'];
 
-// Run a query with one integer parameter and return the first column of the first row
+
 function one_number($conn, $sql, $param = null) {
     $stmt = $conn->prepare($sql);
     if ($param !== null) { $stmt->bind_param('i', $param); }
@@ -13,7 +13,7 @@ function one_number($conn, $sql, $param = null) {
     return $stmt->get_result()->fetch_row()[0] ?? 0;
 }
 
-$kpis = [];      // [label, value, link]
+$kpis = [];      
 $profile = null;
 
 if ($user['role'] === 'management') {
@@ -34,7 +34,7 @@ if ($user['role'] === 'scheduler') {
 }
 if ($user['role'] === 'passenger') {
     $kpis[] = ['My complaints', one_number($conn, 'SELECT COUNT(*) FROM complaint WHERE passenger_id = ?', $me), 'my_complaints.php'];
-    // JOIN of the superclass (app_user) and subclass (passenger) tables
+    
     $stmt = $conn->prepare('SELECT u.full_name, u.username, p.phone, p.email
                             FROM app_user u
                             JOIN passenger p ON p.passenger_id = u.user_id

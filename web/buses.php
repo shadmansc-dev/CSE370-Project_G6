@@ -1,27 +1,23 @@
 <?php
-// buses.php — F4 Buses and maintenance (depot manager): the buses of MY depots.
-//   * service-due alert list
-//   * all my buses with their derived odometer and service status
-//   * change a bus's status, add a new bus
-// Tables used: depot, bus, maintenance_log, fuel_log (odometer readings only)
+
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
 $user = require_login(['depot']);
 $me = $user['user_id'];
 
-// The depots this manager manages (DEPOT_MANAGER Manages DEPOT)
+
 $stmt = $conn->prepare('SELECT depot_id, name FROM depot WHERE manager_id = ? ORDER BY name');
 $stmt->bind_param('i', $me);
 $stmt->execute();
 $my_depots = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $my_depot_ids = array_column($my_depots, 'depot_id');
 
-// ---------- 1. Handle the forms ----------
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
     try {
 
-        // 1a. Add a new bus to one of my depots
+        
         if ($action === 'add_bus') {
             $reg_no    = strtoupper(trim($_POST['reg_no']));
             $model     = trim($_POST['model']);
@@ -43,11 +39,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash_and_go('success', "Bus $reg_no added.", 'buses.php');
         }
 
-        // 1b. Change a bus's status (active / maintenance / retired)
+        
         if ($action === 'set_status') {
             $bus_id = (int)$_POST['bus_id'];
             $status = $_POST['status'];
-            // the JOIN + manager_id check make sure the bus is in one of MY depots
+            
             $stmt = $conn->prepare('UPDATE bus b JOIN depot d ON d.depot_id = b.depot_id
                                     SET b.status = ?
                                     WHERE b.bus_id = ? AND d.manager_id = ?');
@@ -65,17 +61,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// ---------- 2. Read my buses with their service status ----------
-// current_odometer is a DERIVED attribute: it is not stored in bus, it is the
-// highest reading found in fuel_log or maintenance_log for that bus.
-// The inner query works out the numbers; the outer query compares them with
-// the bus's own limits (service_km_limit, service_day_limit).
+
 $stmt = $conn->prepare(
    "SELECT x.*,
            x.current_odometer - COALESCE(x.last_service_km, 0) AS km_since_service,
            DATEDIFF(CURDATE(), x.last_service_date)           AS days_since_service,
-           -- due if EITHER limit is reached. A bus never serviced has no date,
-           -- so only its km count (from 0) is checked.
+           
            (x.current_odometer - COALESCE(x.last_service_km, 0) >= x.service_km_limit
             OR DATEDIFF(CURDATE(), x.last_service_date) >= x.service_day_limit) AS is_due
     FROM (
@@ -96,7 +87,7 @@ $stmt->bind_param('i', $me);
 $stmt->execute();
 $buses = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 
-// Service-due alert list = the buses with is_due = 1 that are not retired
+
 $due = array_filter($buses, fn($b) => $b['is_due'] && $b['status'] !== 'retired');
 
 $status_pill = ['active' => 'good', 'maintenance' => 'warn', 'retired' => 'neutral'];

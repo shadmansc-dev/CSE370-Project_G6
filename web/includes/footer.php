@@ -1,5 +1,5 @@
 <?php
-// includes/footer.php — closes the layout opened in header.php (frontend only).
+
 ?>
 <?php if (current_user()): ?>
     </div>  <!-- .content -->

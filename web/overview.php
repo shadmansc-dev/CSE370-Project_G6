@@ -1,11 +1,5 @@
 <?php
-// overview.php — F9 Daily overview (management, scheduler, depot manager). READ-ONLY:
-// this page only runs SELECT queries; it never inserts, updates or deletes.
-// For one day (default today): trips by status, delayed trips, buses out of service,
-// drivers on duty, open complaints.
-// "Delayed" = a completed trip where some stop was more than 5 minutes late. The delay of
-// each trip comes from the VIEW v_trip_delay (created in cityroute.sql).
-// Tables/views used: v_trip_delay, trip, route, bus, driver, depot, complaint
+
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
 $user = require_login(['management', 'scheduler', 'depot']);
@@ -15,8 +9,7 @@ $day = $_GET['day'] ?? date('Y-m-d');
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $day)) { $day = date('Y-m-d'); }
 $late = LATE_MINUTES;
 
-// ---------- 1. Counts for the day (one query, conditional sums) ----------
-// SUM(condition) counts the rows where the condition is true (true = 1, false = 0).
+
 $stmt = $conn->prepare(
     "SELECT COUNT(*) AS total,
             COALESCE(SUM(status = 'scheduled'), 0) AS scheduled,
@@ -29,7 +22,6 @@ $stmt->bind_param('is', $late, $day);
 $stmt->execute();
 $c = $stmt->get_result()->fetch_assoc();
 
-// ---------- 2. The day's trips with their worst delay ----------
 $stmt = $conn->prepare(
     "SELECT v.trip_id, v.sched_start, v.sched_end, v.status, v.max_delay_min,
             r.code, b.reg_no, d.name AS driver_name
@@ -43,14 +35,14 @@ $stmt->bind_param('s', $day);
 $stmt->execute();
 $trips = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 
-// ---------- 3. Buses out of service (status is not active) ----------
+
 $out = $conn->query(
     "SELECT b.reg_no, b.model, b.status, dp.name AS depot_name
      FROM bus b JOIN depot dp ON dp.depot_id = b.depot_id
      WHERE b.status <> 'active' ORDER BY b.status, b.reg_no"
 )->fetch_all(MYSQLI_ASSOC);
 
-// ---------- 4. Drivers on duty: at least one non-cancelled trip that day ----------
+
 $stmt = $conn->prepare(
     "SELECT d.name, COUNT(*) AS trips, MIN(t.sched_start) AS first_start, MAX(t.sched_end) AS last_end
      FROM trip t JOIN driver d ON d.driver_id = t.driver_id

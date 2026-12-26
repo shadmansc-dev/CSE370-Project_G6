@@ -1,11 +1,5 @@
 <?php
-// wages.php — F8 Driver wages (management): pay drivers for a month that has ended.
-// hours  = the driver's COMPLETED trip hours in that month
-// amount = hours x hourly wage. It is NOT stored (that would break 3NF); it is
-//          worked out from hours_paid x rate_per_hour whenever it is shown.
-// Rules: one payment per driver per month (UNIQUE), hours > 0 (CHECK), only an ended month
-//        and only management (trigger trg_wage_payment_bi).
-// Tables used: driver, trip, wage_payment, app_user
+
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
 $user = require_login(['management']);
@@ -15,7 +9,7 @@ $month = $_GET['month'] ?? date('Y-m', strtotime('first day of last month'));
 if (!preg_match('/^\d{4}-\d{2}$/', $month)) { $month = date('Y-m', strtotime('first day of last month')); }
 $here = "wages.php?month=$month";
 
-// Each driver's completed hours in a month, their rate, and whether they are paid
+
 function wage_rows($conn, $month) {
     $stmt = $conn->prepare(
         "SELECT d.driver_id, d.name, d.hourly_wage,
@@ -32,12 +26,11 @@ function wage_rows($conn, $month) {
     return $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 }
 
-// ---------- 1. Pay one driver, or everyone unpaid ----------
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($month >= $this_month) {
         flash_and_go('error', 'Wages can only be paid for a month that has ended.', $here);
     }
-    $only = isset($_POST['driver_id']) ? (int)$_POST['driver_id'] : null;    // null = pay all
+    $only = isset($_POST['driver_id']) ? (int)$_POST['driver_id'] : null;    
     $to_pay = [];
     foreach (wage_rows($conn, $month) as $r) {
         if ($r['payment_id'] === null && $r['hours'] > 0 && ($only === null || $only == $r['driver_id'])) {
@@ -47,12 +40,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$to_pay) {
         flash_and_go('error', 'Nothing to pay: already paid, or no completed hours that month.', $here);
     }
-    $conn->begin_transaction();          // "Pay all" = all payments or none
+    $conn->begin_transaction();          
     try {
         $stmt = $conn->prepare('INSERT INTO wage_payment (driver_id, paid_by, period_month, hours_paid, rate_per_hour, paid_on)
                                 VALUES (?, ?, ?, ?, ?, CURDATE())');
         foreach ($to_pay as $r) {
-            // rate_per_hour is a SNAPSHOT of the driver's wage today (hourly_wage may change later)
+            
             $stmt->bind_param('iisdd', $r['driver_id'], $user['user_id'], $month, $r['hours'], $r['hourly_wage']);
             $stmt->execute();
         }
@@ -67,7 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $rows = wage_rows($conn, $month);
 
-// ---------- 2. Payment history; amount is calculated here (not stored) ----------
+
 $history = $conn->query(
     "SELECT w.period_month, d.name, w.hours_paid, w.rate_per_hour,
             ROUND(w.hours_paid * w.rate_per_hour, 2) AS amount, w.paid_on, u.full_name AS paid_by_name
