@@ -1,24 +1,7 @@
--- =====================================================================
---  CityRoute — CSE370 Database Project
---  Database script: database creation, table creation (3NF schema), sample data
---  Import in phpMyAdmin (Import tab) or: mysql -u root < cityroute.sql
--- =====================================================================
-
-
--- ---------------------------------------------------------------------
--- 1. DATABASE CREATION
--- ---------------------------------------------------------------------
 DROP DATABASE IF EXISTS cityroute;
 CREATE DATABASE cityroute;
 USE cityroute;
 
-
--- ---------------------------------------------------------------------
--- 2. TABLE CREATION (16 relations, all in 3NF)
---    Order matters: a table is created after the tables it references.
--- ---------------------------------------------------------------------
-
--- APP_USER: superclass of MANAGEMENT, SCHEDULER, DEPOT_MANAGER, PASSENGER
 CREATE TABLE app_user (
   user_id       INT AUTO_INCREMENT PRIMARY KEY,
   username      VARCHAR(40)  NOT NULL UNIQUE,
@@ -27,7 +10,7 @@ CREATE TABLE app_user (
   password_hash VARCHAR(100) NOT NULL
 );
 
--- PASSENGER: subclass of APP_USER (shares its key)
+
 CREATE TABLE passenger (
   passenger_id INT PRIMARY KEY,
   phone        VARCHAR(20)  NOT NULL UNIQUE,
@@ -38,7 +21,7 @@ CREATE TABLE passenger (
 CREATE TABLE depot (
   depot_id   INT AUTO_INCREMENT PRIMARY KEY,
   name       VARCHAR(80) NOT NULL UNIQUE,
-  manager_id INT NOT NULL,                                   -- DEPOT_MANAGER Manages DEPOT
+  manager_id INT NOT NULL,                                   
   FOREIGN KEY (manager_id) REFERENCES app_user(user_id)
 );
 
@@ -48,7 +31,7 @@ CREATE TABLE bus (
   model             VARCHAR(50) NOT NULL,
   capacity          INT NOT NULL CHECK (capacity > 0),
   status            ENUM('active','maintenance','retired') NOT NULL DEFAULT 'active',
-  depot_id          INT NOT NULL,                            -- DEPOT Houses BUS
+  depot_id          INT NOT NULL,                            
   service_km_limit  INT NOT NULL DEFAULT 10000,
   service_day_limit INT NOT NULL DEFAULT 90,
   FOREIGN KEY (depot_id) REFERENCES depot(depot_id)
@@ -65,7 +48,7 @@ CREATE TABLE stop (
   name    VARCHAR(100) NOT NULL UNIQUE
 );
 
--- ROUTE_STOP: the ordered list of stops on a route (ROUTE Has_Stop STOP)
+
 CREATE TABLE route_stop (
   route_id          INT NOT NULL,
   seq               INT NOT NULL,
@@ -77,7 +60,7 @@ CREATE TABLE route_stop (
   FOREIGN KEY (stop_id)  REFERENCES stop(stop_id)
 );
 
--- FARE_RATE: ROUTE Priced_By FARE_RATE, MANAGEMENT Sets FARE_RATE
+
 CREATE TABLE fare_rate (
   rate_id     INT AUTO_INCREMENT PRIMARY KEY,
   route_id    INT NOT NULL,
@@ -91,7 +74,7 @@ CREATE TABLE fare_rate (
   FOREIGN KEY (set_by)   REFERENCES app_user(user_id)
 );
 
--- MAINTENANCE_LOG: BUS Serviced, DEPOT_MANAGER Records_Service
+
 CREATE TABLE maintenance_log (
   service_id   INT AUTO_INCREMENT PRIMARY KEY,
   bus_id       INT NOT NULL,
@@ -102,7 +85,7 @@ CREATE TABLE maintenance_log (
   FOREIGN KEY (recorded_by) REFERENCES app_user(user_id)
 );
 
--- FUEL_LOG: BUS Refuelled
+
 CREATE TABLE fuel_log (
   fuel_id     INT AUTO_INCREMENT PRIMARY KEY,
   bus_id      INT NOT NULL,
@@ -121,7 +104,7 @@ CREATE TABLE driver (
   hourly_wage    DECIMAL(8,2) NOT NULL CHECK (hourly_wage > 0)
 );
 
--- DRIVER_LEAVE: DRIVER Takes, SCHEDULER Approves
+
 CREATE TABLE driver_leave (
   leave_id    INT AUTO_INCREMENT PRIMARY KEY,
   driver_id   INT NOT NULL,
@@ -134,7 +117,7 @@ CREATE TABLE driver_leave (
   FOREIGN KEY (approved_by) REFERENCES app_user(user_id)
 );
 
--- TRIP: ROUTE Runs, BUS Assigned, DRIVER Drives, SCHEDULER Schedules
+
 CREATE TABLE trip (
   trip_id      INT AUTO_INCREMENT PRIMARY KEY,
   route_id     INT NOT NULL,
@@ -152,7 +135,7 @@ CREATE TABLE trip (
   FOREIGN KEY (created_by) REFERENCES app_user(user_id)
 );
 
--- STOP_ARRIVAL: weak entity of TRIP (partial key seq) — TRIP Records
+
 CREATE TABLE stop_arrival (
   trip_id        INT NOT NULL,
   seq            INT NOT NULL,
@@ -164,7 +147,7 @@ CREATE TABLE stop_arrival (
   FOREIGN KEY (trip_id) REFERENCES trip(trip_id) ON DELETE CASCADE
 );
 
--- COMPLAINT: PASSENGER Files, About TRIP, MANAGEMENT Resolves (+ refund fields)
+
 CREATE TABLE complaint (
   complaint_id    INT AUTO_INCREMENT PRIMARY KEY,
   passenger_id    INT NOT NULL,
@@ -184,8 +167,7 @@ CREATE TABLE complaint (
   FOREIGN KEY (resolved_by)  REFERENCES app_user(user_id)
 );
 
--- WAGE_PAYMENT: DRIVER Receives, MANAGEMENT Pays
--- (amount is NOT stored: it is hours_paid * rate_per_hour — removed for 3NF)
+
 CREATE TABLE wage_payment (
   payment_id    INT AUTO_INCREMENT PRIMARY KEY,
   driver_id     INT NOT NULL,
@@ -201,19 +183,10 @@ CREATE TABLE wage_payment (
 
 
 
--- ---------------------------------------------------------------------
--- 3. TRIGGERS
---    a) Role checks: a foreign key only says "this user exists". It cannot
---       say "this user is a scheduler". check_role() refuses a row whose
---       user has the wrong role.
---    b) F1 rules: the stops of a route that has trips are locked, and a
---       route keeps at least 2 stops.
---    c) F7 rules: trip conflict checks and the driver-leave rule, checked on
---       INSERT and on UPDATE, so the database itself refuses a bad trip.
--- ---------------------------------------------------------------------
+
 DELIMITER $$
 
--- One shared procedure: raise an error if user uid does not have role need_role
+-- 1ta shared procedure- shob roles check er jonno just call use korbo.
 CREATE PROCEDURE check_role(IN uid INT, IN need_role VARCHAR(20), IN msg VARCHAR(120))
 BEGIN
   IF uid IS NOT NULL AND
@@ -276,8 +249,7 @@ BEGIN
   END IF;
 END$$
 
--- ---- F7 rules: driver leave ------------------------------------------
--- Leave cannot be approved while the driver has a scheduled trip in those days.
+
 CREATE PROCEDURE check_leave(IN p_leave_id INT, IN p_driver INT, IN p_from DATE, IN p_to DATE)
 BEGIN
   IF EXISTS (SELECT 1 FROM trip
@@ -300,21 +272,19 @@ BEGIN
   CALL check_leave(NEW.leave_id, NEW.driver_id, NEW.from_date, NEW.to_date);
 END$$
 
--- ---- F7 rules: trip conflict checks (run on INSERT and on UPDATE) ----
--- Only checked while the trip is 'scheduled' (a cancelled or completed trip
--- does not block anything). p_trip_id is NULL for a new trip.
+
 CREATE PROCEDURE check_trip(IN p_trip_id INT, IN p_status VARCHAR(20),
                             IN p_bus INT, IN p_driver INT,
                             IN p_start DATETIME, IN p_end DATETIME)
 BEGIN
   IF p_status = 'scheduled' THEN
 
-    -- 1. the bus must be active (not in maintenance or retired)
+  
     IF (SELECT status FROM bus WHERE bus_id = p_bus) <> 'active' THEN
       SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'BUS_NOT_ACTIVE: this bus is in maintenance or retired';
     END IF;
 
-    -- 2. the bus must not be on another scheduled trip at an overlapping time
+    
     IF EXISTS (SELECT 1 FROM trip
                WHERE bus_id = p_bus AND status = 'scheduled'
                  AND (p_trip_id IS NULL OR trip_id <> p_trip_id)
@@ -322,7 +292,7 @@ BEGIN
       SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'BUS_BUSY: this bus already has a trip at that time';
     END IF;
 
-    -- 3. the driver must not be on another scheduled trip at an overlapping time
+    
     IF EXISTS (SELECT 1 FROM trip
                WHERE driver_id = p_driver AND status = 'scheduled'
                  AND (p_trip_id IS NULL OR trip_id <> p_trip_id)
@@ -330,14 +300,14 @@ BEGIN
       SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'DRIVER_BUSY: this driver already has a trip at that time';
     END IF;
 
-    -- 4. the driver must not be on approved leave that day
+    
     IF EXISTS (SELECT 1 FROM driver_leave
                WHERE driver_id = p_driver
                  AND DATE(p_start) BETWEEN from_date AND to_date) THEN
       SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'DRIVER_ON_LEAVE: this driver is on leave that day';
     END IF;
 
-    -- 5. the driver's licence must still be valid on the trip date
+    
     IF (SELECT licence_expiry FROM driver WHERE driver_id = p_driver) < DATE(p_start) THEN
       SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'LICENCE_EXPIRED: the driver''s licence has expired';
     END IF;
@@ -372,12 +342,6 @@ CREATE TRIGGER trg_wage_payment_bu BEFORE UPDATE ON wage_payment FOR EACH ROW
 
 DELIMITER ;
 
--- ---------------------------------------------------------------------
--- 4. INSERTING SAMPLE DATA
--- ---------------------------------------------------------------------
-
--- Users: 1 management, 1 scheduler, 2 depot managers, 3 passengers
--- Passwords are stored as bcrypt hashes (PHP password_hash). Plain passwords for the demo:
 --   admin      / admin123
 --   scheduler  / sched123
 --   depot1     / depot123
@@ -416,7 +380,7 @@ INSERT INTO route (route_id, code, name) VALUES
  (3, 'R3', 'Uttara - Mohakhali'),
  (4, 'R4', 'Badda - Motijheel');
 
--- 22 stops: 20 are used by routes, 2 (Mirpur 1, Dhanmondi 27) are not used yet
+
 INSERT INTO stop (stop_id, name) VALUES
  (1, 'Gulshan 2'),
  (2, 'Gulshan 1'),
@@ -441,8 +405,7 @@ INSERT INTO stop (stop_id, name) VALUES
  (21, 'Mirpur 1'),
  (22, 'Dhanmondi 27');
 
--- 6 stops per route (ROUTE is total in Has_Stop); first stop distance = 0
--- R1, R2, R3 have trips (their stops are locked); R4 has no trips (fully editable)
+
 INSERT INTO route_stop (route_id, seq, stop_id, dist_from_prev_km) VALUES
  (1, 1,  1, 0.00),
  (1, 2,  2, 1.50),
@@ -469,7 +432,7 @@ INSERT INTO route_stop (route_id, seq, stop_id, dist_from_prev_km) VALUES
  (4, 5, 20, 1.20),
  (4, 6,  6, 1.30);
 
--- every route has a fare rate (ROUTE is total in Priced_By); route 1 shows a rate change
+
 INSERT INTO fare_rate (rate_id, route_id, rate_per_km, min_fare, valid_from, valid_to, set_by) VALUES
  (1, 1, 2.20, 10.00, '2026-01-01', '2026-06-30', 1),
  (2, 1, 2.45, 10.00, '2026-07-01', NULL,         1),
@@ -501,14 +464,14 @@ INSERT INTO driver_leave (leave_id, driver_id, from_date, to_date, reason, appro
  (3, 4, '2026-12-20', '2026-12-24', 'Vacation',     2);
 
 
--- created_by = the scheduler; trip 4 is not run yet
+
 INSERT INTO trip (trip_id, route_id, bus_id, driver_id, sched_start, sched_end, status, fare_revenue, created_by) VALUES
  (1, 1, 1, 1, '2026-11-20 08:00:00', '2026-11-20 08:50:00', 'completed', 1850.00, 2),
  (2, 2, 2, 2, '2026-11-20 09:00:00', '2026-11-20 09:40:00', 'completed', 1240.00, 2),
  (3, 3, 4, 4, '2026-11-21 10:00:00', '2026-11-21 10:45:00', 'completed',  760.00, 2),
  (4, 1, 1, 2, '2026-12-28 08:00:00', '2026-12-28 08:50:00', 'scheduled',    0.00, 2);
 
--- one row per stop of the trip's route (seq matches route_stop.seq)
+
 INSERT INTO stop_arrival (trip_id, seq, sched_arrival, actual_arrival, boarded, departed) VALUES
  (1, 1, '2026-11-20 08:00:00', '2026-11-20 08:02:00', 30,  0),
  (1, 2, '2026-11-20 08:06:00', '2026-11-20 08:10:00', 12,  6),
@@ -535,7 +498,7 @@ INSERT INTO stop_arrival (trip_id, seq, sched_arrival, actual_arrival, boarded, 
  (4, 5, '2026-12-28 08:37:00', NULL,  0,  0),
  (4, 6, '2026-12-28 08:50:00', NULL,  0,  0);
 
--- one resolved with a refund, one resolved without refund, one still open
+
 INSERT INTO complaint (complaint_id, passenger_id, trip_id, category, description, filed_at, status,
                        resolved_by, resolved_at, resolution_note, refund_amount, refund_method, refund_account) VALUES
  (1, 5, 1, 'late',         'Bus reached Motijheel 13 minutes late.',     '2026-11-20 09:10:00', 'resolved',

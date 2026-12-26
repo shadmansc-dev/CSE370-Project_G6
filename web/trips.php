@@ -1,20 +1,14 @@
 <?php
-// trips.php — F7 Trip scheduling (scheduler): list trips, create a trip, cancel a trip.
-// Tables used: trip, route, route_stop, bus, driver, stop_arrival
-//
-// The conflict checks are done by the DATABASE (trigger trg_trip_bi / trg_trip_bu,
-// procedure check_trip in cityroute.sql):
-//   bus not active, bus busy, driver busy, driver on leave, licence expired.
-// PHP only catches the error and shows its message.
+
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
 $user = require_login(['scheduler']);
 
-// ---------- 1. Handle the forms ----------
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
 
-    // 1a. Create a trip + its stop-by-stop times (one transaction)
+    
     if ($action === 'create') {
         $route_id  = (int)$_POST['route_id'];
         $bus_id    = (int)$_POST['bus_id'];
@@ -28,16 +22,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $conn->begin_transaction();
         try {
-            // a) the trip — the trigger checks all conflict rules here
+            
             $stmt = $conn->prepare("INSERT INTO trip (route_id, bus_id, driver_id, sched_start, sched_end, status, fare_revenue, created_by)
                                     VALUES (?, ?, ?, ?, ?, 'scheduled', 0, ?)");
             $stmt->bind_param('iiissi', $route_id, $bus_id, $driver_id, $start, $end, $user['user_id']);
             $stmt->execute();
             $trip_id = $conn->insert_id;
 
-            // b) one stop_arrival row per stop of the route (weak entity, key = trip_id + seq).
-            //    The planned time at each stop is spread by distance:
-            //    time at stop = start + (km from first stop / total km) * trip length
+            
             $stmt = $conn->prepare('SELECT seq, SUM(dist_from_prev_km) OVER (ORDER BY seq) AS km_from_start
                                     FROM route_stop WHERE route_id = ? ORDER BY seq');
             $stmt->bind_param('i', $route_id);
@@ -63,7 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    // 1b. Cancel a scheduled trip (an UPDATE; a cancelled trip no longer blocks the bus or driver)
+    
     if ($action === 'cancel') {
         $trip_id = (int)$_POST['trip_id'];
         $stmt = $conn->prepare("UPDATE trip SET status = 'cancelled' WHERE trip_id = ? AND status = 'scheduled'");
@@ -73,7 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// ---------- 2. Read data for the page ----------
+
 $trips = $conn->query(
     "SELECT t.trip_id, t.sched_start, t.sched_end, t.status,
             r.code AS route_code, b.reg_no, d.name AS driver_name

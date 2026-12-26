@@ -1,8 +1,4 @@
 <?php
-// trip_view.php — F7 Trip scheduling (scheduler): one trip in detail.
-//   * its stop-by-stop planned times (stop_arrival)
-//   * change the bus or driver -> an UPDATE, so the trigger trg_trip_bu checks the rules again
-// Tables used: trip, route, bus, driver, stop_arrival, route_stop, stop
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
 $user = require_login(['scheduler']);
@@ -10,7 +6,7 @@ $user = require_login(['scheduler']);
 $trip_id = (int)($_GET['id'] ?? 0);
 $here = "trip_view.php?id=$trip_id";
 
-// ---------- 1. Change bus / driver (UPDATE -> checked by trg_trip_bu) ----------
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $bus_id    = (int)$_POST['bus_id'];
     $driver_id = (int)$_POST['driver_id'];
@@ -25,7 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// ---------- 2. Read the trip ----------
+
 $stmt = $conn->prepare('SELECT t.*, r.code AS route_code, r.name AS route_name,
                                b.reg_no, d.name AS driver_name
                         FROM trip t
@@ -40,7 +36,7 @@ if (!$trip) {
     flash_and_go('error', 'Trip not found.', 'trips.php');
 }
 
-// Stop times: stop_arrival joined to the route's stop list by seq to get each stop's name
+
 $stmt = $conn->prepare('SELECT sa.seq, s.name AS stop_name, sa.sched_arrival, sa.actual_arrival, sa.boarded, sa.departed
                         FROM stop_arrival sa
                         JOIN trip t        ON t.trip_id = sa.trip_id
