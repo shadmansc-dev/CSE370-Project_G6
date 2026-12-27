@@ -1,27 +1,22 @@
 <?php
-// revenue.php — F3 Revenue and passenger load (management).
-//   * revenue per route, by day or by month, for a date range (completed trips)
-//   * load per trip = peak number of people on the bus / bus capacity
-//   * trips whose time has passed but whose results are not recorded yet -> trip_results.php
-// Read-only page. Tables used: trip, route, bus, stop_arrival
+
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
 $user = require_login(['management']);
 
-// ---------- 1. Filters (GET) ----------
+
 $from = $_GET['from'] ?? date('Y-m-d', strtotime('-60 days'));
 $to   = $_GET['to']   ?? date('Y-m-d');
-$by   = (($_GET['by'] ?? 'day') === 'month') ? 'month' : 'day';      // only these two values
+$by   = (($_GET['by'] ?? 'day') === 'month') ? 'month' : 'day';      
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from)) { $from = date('Y-m-d', strtotime('-60 days')); }
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $to))   { $to = date('Y-m-d'); }
 
-// The grouping column. It is chosen from two FIXED texts (never from user input),
-// so it is safe to put into the SQL text.
+
+
 $period_sql = ($by === 'month') ? "DATE_FORMAT(t.sched_start, '%Y-%m')" : 'DATE(t.sched_start)';
 
-// ---------- 2. Peak on board per trip (used by both tables) ----------
-// on_bus after each stop = running total of (boarded - departed) along the stops: a WINDOW FUNCTION.
-// peak = the highest on_bus of the trip.
+
+
 $peak_cte = "WITH on_board AS (
                  SELECT sa.trip_id, sa.seq,
                         SUM(sa.boarded - sa.departed) OVER (PARTITION BY sa.trip_id ORDER BY sa.seq) AS on_bus
@@ -29,7 +24,7 @@ $peak_cte = "WITH on_board AS (
              peak AS (
                  SELECT trip_id, MAX(on_bus) AS peak_on_bus FROM on_board GROUP BY trip_id)";
 
-// ---------- 3. Revenue and average load per route per period ----------
+
 $stmt = $conn->prepare(
     "$peak_cte
      SELECT r.code, r.name, $period_sql AS period,
@@ -49,7 +44,7 @@ $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $total_revenue = array_sum(array_column($rows, 'revenue'));
 $total_trips   = array_sum(array_column($rows, 'trips'));
 
-// ---------- 4. Load of each completed trip ----------
+
 $stmt = $conn->prepare(
     "$peak_cte
      SELECT t.trip_id, t.sched_start, t.fare_revenue, r.code, b.reg_no, b.capacity, p.peak_on_bus,
@@ -64,7 +59,7 @@ $stmt->bind_param('ss', $from, $to);
 $stmt->execute();
 $trips = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 
-// ---------- 5. Trips that have started but have no results yet ----------
+
 $waiting = $conn->query(
     "SELECT t.trip_id, t.sched_start, r.code, b.reg_no, d.name AS driver_name
      FROM trip t
