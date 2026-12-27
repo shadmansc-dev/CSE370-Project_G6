@@ -1,61 +1,55 @@
 <?php
-// fares.php — F2 Fare calculation (everyone who is logged in: management, scheduler, depot, passenger).
-// Pick a route, a boarding stop, a destination stop and a travel date:
-//   distance = sum of the legs after the boarding stop up to the destination
-//   rate     = the route's fare_rate row that was valid on that date
-//   fare     = MAX(distance x rate_per_km, min_fare)
-// This page only READS data (fares are set by management in F1).
-// Tables used: route, route_stop, stop, fare_rate, app_user
+
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
 $user = require_login();
 
-// ---------- 1. Read the choices from the address bar (GET form) ----------
-$route_id = (int)($_GET['route_id'] ?? 0);
-$from     = (int)($_GET['from'] ?? 0);           // boarding stop's seq on the route
-$to       = (int)($_GET['to'] ?? 0);             // destination stop's seq
-$date     = $_GET['date'] ?? date('Y-m-d');      // travel date, default today
-if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) { $date = date('Y-m-d'); }
 
+$route_id = (int)($_GET['route_id'] ?? 0);
+$from     = (int)($_GET['from'] ?? 0);           
+$to       = (int)($_GET['to'] ?? 0);             
+$date     = $_GET['date'] ?? date('Y-m-d');      
+if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) { $date = date('Y-m-d'); }
+//shob routes er list er jonno
 $routes = $conn->query('SELECT route_id, code, name FROM route ORDER BY code')->fetch_all(MYSQLI_ASSOC);
 if ($route_id === 0 && $routes) { $route_id = (int)$routes[0]['route_id']; }
 
-// The chosen route's stops in order (for the two dropdowns)
+//Akta route er dropdown er jonno
 $stmt = $conn->prepare('SELECT rs.seq, s.name FROM route_stop rs JOIN stop s ON s.stop_id = rs.stop_id
                         WHERE rs.route_id = ? ORDER BY rs.seq');
 $stmt->bind_param('i', $route_id);
 $stmt->execute();
 $stops = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 
-// ---------- 2. Calculate the fare (only when both stops were chosen) ----------
-$result = null;          // ['km', 'rate', 'min', 'raw', 'fare', 'from_name', 'to_name']
+
+$result = null;      
 $error  = null;
 if ($from > 0 && $to > 0) {
     if ($from >= $to) {
-        // rule: you cannot travel backwards on a route
+        
         $error = 'The destination must come after the boarding stop on this route.';
     } else {
-        // a) distance: the leg stored on stop k is the distance from stop k-1 to k,
-        //    so we add the legs of the stops AFTER the boarding stop, up to the destination
+        
+        //Shob dist er sum after the boarding stop to the dest stop
         $stmt = $conn->prepare('SELECT SUM(dist_from_prev_km) FROM route_stop
                                 WHERE route_id = ? AND seq > ? AND seq <= ?');
         $stmt->bind_param('iii', $route_id, $from, $to);
         $stmt->execute();
         $km = (float)$stmt->get_result()->fetch_row()[0];
 
-        // b) the rate that was valid on the travel date (valid_to NULL = still valid)
+        //store the fare rates by validity
         $stmt = $conn->prepare('SELECT rate_per_km, min_fare FROM fare_rate
                                 WHERE route_id = ? AND valid_from <= ?
                                   AND (valid_to IS NULL OR valid_to >= ?)');
         $stmt->bind_param('iss', $route_id, $date, $date);
         $stmt->execute();
         $rate = $stmt->get_result()->fetch_assoc();
-
+        //valid rate check kora
         if (!$rate) {
             $error = "This route had no fare on $date.";
-        } else {
+        } else { //rates page e show korar jonno with other infos.
             $raw  = $km * $rate['rate_per_km'];
-            $fare = max($raw, (float)$rate['min_fare']);     // never below the minimum fare
+            $fare = max($raw, (float)$rate['min_fare']);     
             $names = array_column($stops, 'name', 'seq');
             $result = ['km' => $km, 'rate' => $rate['rate_per_km'], 'min' => $rate['min_fare'],
                        'raw' => $raw, 'fare' => round($fare), 'from_name' => $names[$from] ?? '',
@@ -64,7 +58,7 @@ if ($from > 0 && $to > 0) {
     }
 }
 
-// ---------- 3. Rate history of the route (read-only) ----------
+
 $stmt = $conn->prepare('SELECT f.rate_per_km, f.min_fare, f.valid_from, f.valid_to, u.full_name AS set_by_name
                         FROM fare_rate f JOIN app_user u ON u.user_id = f.set_by
                         WHERE f.route_id = ? ORDER BY f.valid_from DESC');
