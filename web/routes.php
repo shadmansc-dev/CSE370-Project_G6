@@ -1,25 +1,20 @@
 <?php
-// routes.php — F1 Routes and stops (management): list routes + create a new route.
-// Tables used: route, route_stop, stop, fare_rate, trip
-//
-// Our EER says ROUTE is TOTAL in Has_Stop and in Priced_By: every route must have
-// stops and a fare. So "Create route" saves the route, its stops (2 to 6) and its
-// fare in ONE transaction. If any insert fails, everything is undone (rollback).
+
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
 $user = require_login(['management']);
 
-const MAX_STOPS_ON_CREATE = 6;     // the create form has 6 stop rows
+const MAX_STOPS_ON_CREATE = 6;
 
-// ---------- 1. Handle the "Create route" form ----------
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $code     = strtoupper(trim($_POST['code'] ?? ''));
     $name     = trim($_POST['name'] ?? '');
     $rate     = (float)($_POST['rate_per_km'] ?? 0);
     $min_fare = (float)($_POST['min_fare'] ?? 0);
 
-    // Collect the stop rows that were filled in, in order
-    $stops = [];                                    // each: [stop_id, distance]
+    
+    $stops = [];                                    
     for ($i = 1; $i <= MAX_STOPS_ON_CREATE; $i++) {
         $stop_id = (int)($_POST["stop_$i"] ?? 0);
         if ($stop_id > 0) {
@@ -27,7 +22,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    // Check the input
+    
     if ($code === '' || $name === '') {
         flash_and_go('error', 'Route code and name are required.', 'routes.php');
     }
@@ -38,7 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (count($ids) !== count(array_unique($ids))) {
         flash_and_go('error', 'The same stop was chosen twice on this route.', 'routes.php');
     }
-    for ($k = 1; $k < count($stops); $k++) {        // every stop after the first
+    for ($k = 1; $k < count($stops); $k++) {        
         if ($stops[$k][1] <= 0) {
             flash_and_go('error', 'Every stop after the first needs a distance of more than 0 km.', 'routes.php');
         }
@@ -49,13 +44,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $conn->begin_transaction();
     try {
-        // a) the route
+        
         $stmt = $conn->prepare('INSERT INTO route (code, name) VALUES (?, ?)');
         $stmt->bind_param('ss', $code, $name);
         $stmt->execute();
         $route_id = $conn->insert_id;
 
-        // b) its stops, seq = 1, 2, 3 ... (first stop: distance 0)
+        
         $stmt = $conn->prepare('INSERT INTO route_stop (route_id, seq, stop_id, dist_from_prev_km) VALUES (?, ?, ?, ?)');
         foreach ($stops as $k => [$stop_id, $dist]) {
             $seq  = $k + 1;
@@ -64,7 +59,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->execute();
         }
 
-        // c) its fare, valid from today, set by the logged-in management user
+        
         $stmt = $conn->prepare('INSERT INTO fare_rate (route_id, rate_per_km, min_fare, valid_from, valid_to, set_by)
                                 VALUES (?, ?, ?, CURDATE(), NULL, ?)');
         $stmt->bind_param('iddi', $route_id, $rate, $min_fare, $user['user_id']);
@@ -79,9 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// ---------- 2. Read the routes for the table ----------
-// For each route: number of stops, total distance, first and last stop,
-// the CURRENT fare (valid_to IS NULL) and how many trips use it.
+
 $routes = $conn->query(
     "SELECT r.route_id, r.code, r.name,
             (SELECT COUNT(*) FROM route_stop x WHERE x.route_id = r.route_id)               AS stop_count,
