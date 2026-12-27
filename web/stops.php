@@ -1,19 +1,16 @@
 <?php
-// stops.php — F1 Routes and stops (management): all bus stops.
-//   add a stop, rename a stop, delete a stop that no route uses
-// Tables used: stop, route_stop, route
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
 $user = require_login(['management']);
 
-// ---------- 1. Handle the forms ----------
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action  = $_POST['action'] ?? '';
     $stop_id = (int)($_POST['stop_id'] ?? 0);
     $name    = trim($_POST['name'] ?? '');
 
     try {
-        // 1a. Add a stop
+        
         if ($action === 'add') {
             if ($name === '') {
                 flash_and_go('error', 'Stop name is required.', 'stops.php');
@@ -24,7 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash_and_go('success', "Stop \"$name\" added.", 'stops.php');
         }
 
-        // 1b. Rename a stop (the new name is shown on every route that uses it)
+        
         if ($action === 'rename') {
             if ($name === '') {
                 flash_and_go('error', 'Stop name is required.', 'stops.php');
@@ -35,8 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash_and_go('success', "Stop renamed to \"$name\".", 'stops.php');
         }
 
-        // 1c. Delete a stop. If a route still uses it, the foreign key
-        //     route_stop.stop_id -> stop refuses the delete (error 1451).
+        
         if ($action === 'delete') {
             $stmt = $conn->prepare('DELETE FROM stop WHERE stop_id = ?');
             $stmt->bind_param('i', $stop_id);
@@ -45,9 +41,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
     } catch (mysqli_sql_exception $ex) {
-        if ($ex->getCode() == 1062) {            // stop.name is UNIQUE
+        if ($ex->getCode() == 1062) {            
             $msg = "A stop called \"$name\" already exists.";
-        } elseif ($ex->getCode() == 1451) {      // still used by route_stop
+        } elseif ($ex->getCode() == 1451) {      
             $msg = 'This stop is used on a route. Remove it from the route first.';
         } else {
             $msg = db_error_text($ex);
@@ -56,7 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// ---------- 2. Read all stops, with the routes that use each one ----------
+
 $stops = $conn->query(
     "SELECT s.stop_id, s.name,
             COUNT(rs.route_id) AS route_count,

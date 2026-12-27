@@ -1,23 +1,13 @@
 <?php
-// route_view.php — F1 Routes and stops (management): one route in detail.
-//   * edit the route's code and name, delete the route
-//   * stops: add a stop at any position, change a stop, move up/down, delete
-//   * fare: change it (the old fare is kept as history)
-// Tables used: route, route_stop, stop, fare_rate, trip
-//
-// Database rules that protect this page (in cityroute.sql):
-//   * trigger trg_route_stop_bi/bu/bd: a route that has trips cannot change its stops
-//   * trigger trg_route_stop_bd: a route must keep at least 2 stops
-//   * foreign key trip.route_id: a route that has trips cannot be deleted
-//   * UNIQUE (route_id, stop_id): the same stop cannot be on a route twice
+
 require __DIR__ . '/config/db.php';
 require __DIR__ . '/includes/auth.php';
 $user = require_login(['management']);
 
 $route_id = (int)($_GET['id'] ?? 0);
-$here = "route_view.php?id=$route_id";       // this page's address, for redirects
+$here = "route_view.php?id=$route_id";       
 
-// ---------- 0. Load the route (stop if it does not exist) ----------
+
 $stmt = $conn->prepare('SELECT route_id, code, name FROM route WHERE route_id = ?');
 $stmt->bind_param('i', $route_id);
 $stmt->execute();
@@ -26,19 +16,19 @@ if (!$route) {
     flash_and_go('error', 'Route not found.', 'routes.php');
 }
 
-// Small helper: the first stop always has distance 0
+
 function fix_first_stop($conn, $route_id) {
     $stmt = $conn->prepare('UPDATE route_stop SET dist_from_prev_km = 0 WHERE route_id = ? AND seq = 1');
     $stmt->bind_param('i', $route_id);
     $stmt->execute();
 }
 
-// ---------- 1. Handle the forms (each form sends an "action") ----------
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
     $seq    = (int)($_POST['seq'] ?? 0);
 
-    $conn->begin_transaction();       // every action below is all-or-nothing
+    $conn->begin_transaction();       
     try {
 
         // 1a. Edit the route's code and name
@@ -55,9 +45,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash_and_go('success', 'Route details saved.', $here);
         }
 
-        // 1b. Delete the whole route. route_stop and fare_rate rows go with it
-        //     (ON DELETE CASCADE). If the route has trips, the foreign key
-        //     trip.route_id refuses the delete (error 1451).
+        
         if ($action === 'delete_route') {
             $stmt = $conn->prepare('DELETE FROM route WHERE route_id = ?');
             $stmt->bind_param('i', $route_id);
@@ -66,7 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash_and_go('success', "Route {$route['code']} deleted.", 'routes.php');
         }
 
-        // 1c. Add a stop at a chosen position (1 = new first stop, last+1 = at the end)
+        
         if ($action === 'add_stop') {
             $stop_id  = (int)$_POST['stop_id'];
             $position = (int)$_POST['position'];
@@ -74,16 +62,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($distance <= 0) {
                 throw new RuntimeException('Distance must be more than 0 km.');
             }
-            // make room: move every stop at this position or later one place down.
-            // ORDER BY seq DESC so no two rows ever have the same seq (it is part of the key)
+           
             $stmt = $conn->prepare('UPDATE route_stop SET seq = seq + 1
                                     WHERE route_id = ? AND seq >= ? ORDER BY seq DESC');
             $stmt->bind_param('ii', $route_id, $position);
             $stmt->execute();
 
             if ($position === 1) {
-                // new first stop: its distance is 0, and the old first stop (now 2nd)
-                // gets the distance typed (from the new first stop to it)
+                
+                
                 $zero = 0.0;
                 $stmt = $conn->prepare('INSERT INTO route_stop (route_id, seq, stop_id, dist_from_prev_km) VALUES (?, 1, ?, ?)');
                 $stmt->bind_param('iid', $route_id, $stop_id, $zero);
@@ -100,7 +87,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash_and_go('success', "Stop added at position $position. Check the distance of the stop after it.", $here);
         }
 
-        // 1d. Change one stop: which stop it is, and its distance from the previous stop
+        
         if ($action === 'edit_stop') {
             $stop_id  = (int)$_POST['stop_id'];
             $distance = ($seq === 1) ? 0 : (float)$_POST['distance'];
@@ -115,10 +102,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash_and_go('success', "Stop $seq updated.", $here);
         }
 
-        // 1e. Move a stop up or down = swap it with its neighbour.
-        //     seq is part of the primary key, so we use a temporary seq 0:
-        //     A -> 0, B -> A's place, 0 -> B's place.
-        //     The distances stay with the POSITIONS (leg 1, leg 2 ...), so we put them back.
+        
         if ($action === 'move') {
             $other = ($_POST['dir'] === 'up') ? $seq - 1 : $seq + 1;
 
@@ -145,16 +129,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash_and_go('success', 'Stop moved. Check the distances.', $here);
         }
 
-        // 1f. Delete one stop (any position).
-        //     The stop after it now comes straight from the stop before it,
-        //     so it gets both distances added together. Later stops move up one place.
+        
         if ($action === 'delete_stop') {
             $stmt = $conn->prepare('SELECT dist_from_prev_km FROM route_stop WHERE route_id = ? AND seq = ?');
             $stmt->bind_param('ii', $route_id, $seq);
             $stmt->execute();
             $removed_km = (float)$stmt->get_result()->fetch_row()[0];
 
-            // the trigger refuses this if the route has trips or would keep fewer than 2 stops
+            
             $stmt = $conn->prepare('DELETE FROM route_stop WHERE route_id = ? AND seq = ?');
             $stmt->bind_param('ii', $route_id, $seq);
             $stmt->execute();
@@ -165,7 +147,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->bind_param('dii', $removed_km, $route_id, $next);
             $stmt->execute();
 
-            // close the gap: seq - 1 for every later stop (ORDER BY seq ASC: no duplicate keys)
+            
             $stmt = $conn->prepare('UPDATE route_stop SET seq = seq - 1
                                     WHERE route_id = ? AND seq > ? ORDER BY seq ASC');
             $stmt->bind_param('ii', $route_id, $seq);
@@ -176,16 +158,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash_and_go('success', 'Stop removed from the route.', $here);
         }
 
-        // 1g. Change the fare. The old fare is kept as history:
-        //     old row gets valid_to = yesterday, new row starts today (valid_to NULL).
+        
         if ($action === 'set_fare') {
             $rate     = (float)$_POST['rate_per_km'];
             $min_fare = (float)$_POST['min_fare'];
             if ($rate <= 0 || $min_fare < 0) {
                 throw new RuntimeException('Rate must be more than 0 and minimum fare cannot be negative.');
             }
-            // If the current fare was already set TODAY, just update it
-            // ((route_id, valid_from) is UNIQUE, so there cannot be a second row for today).
+            
             $stmt = $conn->prepare('UPDATE fare_rate SET rate_per_km = ?, min_fare = ?, set_by = ?
                                     WHERE route_id = ? AND valid_to IS NULL AND valid_from = CURDATE()');
             $stmt->bind_param('ddii', $rate, $min_fare, $user['user_id'], $route_id);
@@ -205,10 +185,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash_and_go('success', 'Fare updated.', $here);
         }
 
-        $conn->rollback();      // unknown action: nothing to save
+        $conn->rollback();      
 
-    } catch (mysqli_sql_exception $ex) {        // refused by the database
-        // (this catch must come FIRST: mysqli_sql_exception is also a RuntimeException)
+    } catch (mysqli_sql_exception $ex) {        
+        
         $conn->rollback();
         if ($ex->getCode() == 1062) {
             $msg = ($action === 'edit_route') ? 'Another route already has this code.' : 'This stop is already on this route.';
@@ -218,22 +198,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $msg = db_error_text($ex);
         }
         flash_and_go('error', $msg, $here);
-    } catch (RuntimeException $ex) {            // our own input checks
+    } catch (RuntimeException $ex) {            
         $conn->rollback();
         flash_and_go('error', $ex->getMessage(), $here);
     }
 }
 
-// ---------- 2. Read the data for the page ----------
 
-// Does the route have trips? (then its stops are locked)
+
+
 $stmt = $conn->prepare('SELECT COUNT(*) FROM trip WHERE route_id = ?');
 $stmt->bind_param('i', $route_id);
 $stmt->execute();
 $trip_count = $stmt->get_result()->fetch_row()[0];
 $locked = $trip_count > 0;
 
-// Stops in order, with the running (cumulative) distance from the first stop
+
 $stmt = $conn->prepare('SELECT rs.seq, rs.stop_id, s.name, rs.dist_from_prev_km,
                                SUM(rs.dist_from_prev_km) OVER (ORDER BY rs.seq) AS km_from_start
                         FROM route_stop rs
@@ -247,7 +227,7 @@ $n = count($route_stops);
 
 $all_stops = $conn->query('SELECT stop_id, name FROM stop ORDER BY name')->fetch_all(MYSQLI_ASSOC);
 
-// Fare history (newest first); the row with valid_to NULL is the current fare
+
 $stmt = $conn->prepare('SELECT f.rate_per_km, f.min_fare, f.valid_from, f.valid_to, u.full_name AS set_by_name
                         FROM fare_rate f
                         JOIN app_user u ON u.user_id = f.set_by

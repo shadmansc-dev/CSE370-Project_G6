@@ -234,10 +234,7 @@ CREATE TRIGGER trg_maintenance_log_bi BEFORE INSERT ON maintenance_log FOR EACH 
 CREATE TRIGGER trg_maintenance_log_bu BEFORE UPDATE ON maintenance_log FOR EACH ROW
   CALL check_role(NEW.recorded_by, 'depot', 'NOT_DEPOT_MANAGER: only a depot manager can record a service')$$
 
--- ---- F1 rules: a route's stop list ----------------------------------
--- Trips copy their route's stop list (stop_arrival.seq = route_stop.seq), so the
--- stops of a route that already has trips must not change. A route without
--- trips (for example a newly created one) can be edited freely.
+
 CREATE PROCEDURE check_route_unlocked(IN p_route INT)
 BEGIN
   IF EXISTS (SELECT 1 FROM trip WHERE route_id = p_route) THEN
@@ -252,9 +249,7 @@ CREATE TRIGGER trg_route_stop_bi BEFORE INSERT ON route_stop FOR EACH ROW
 CREATE TRIGGER trg_route_stop_bu BEFORE UPDATE ON route_stop FOR EACH ROW
   CALL check_route_unlocked(NEW.route_id)$$
 
--- Deleting one stop: the route must keep at least 2 stops (ROUTE is total in Has_Stop).
--- (Deleting a whole route removes its stops through ON DELETE CASCADE; foreign-key
---  cascades do not fire triggers, so that is allowed.)
+
 CREATE TRIGGER trg_route_stop_bd BEFORE DELETE ON route_stop FOR EACH ROW
 BEGIN
   CALL check_route_unlocked(OLD.route_id);
