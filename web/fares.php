@@ -80,7 +80,7 @@ require __DIR__ . '/includes/header.php';
     <h1><span class="feature-tag">F2</span>Fare calculator</h1>
     <p>Fare = distance between the two stops × the route's rate per km on the travel date, but never below the minimum fare.</p>
   </div>
-  <a class="btn" href="compare.php">Compare routes →</a>
+  
 </div>
 
 <div class="grid g-side-l">
