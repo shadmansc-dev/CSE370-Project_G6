@@ -33,7 +33,7 @@ function icon($svg) {
 
 $menu = [
     'management' => [['routes.php', 'Routes', 'route', 'F1'], ['stops.php', 'Stops', 'stop', 'F1'],
-                     ['fares.php', 'Fare calculator', 'fare', 'F2'],
+                     ['fares.php', 'Fare calculator', 'fare', 'F2'], ['compare.php', 'Compare routes', 'cmp', 'F2'],
                      ['revenue.php', 'Revenue & load', 'chart', 'F3'], ['complaints.php', 'Complaints', 'msg', 'F6'],
                      ['duty.php', 'Driver duty', 'clock', 'F8'], ['wages.php', 'Driver wages', 'money', 'F8'],
                      ['overview.php', 'Daily overview', 'eye', 'F9']],
@@ -41,7 +41,8 @@ $menu = [
                      ['overview.php', 'Daily overview', 'eye', 'F9']],
     'scheduler'  => [['trips.php', 'Trip scheduling', 'trip', 'F7'], ['leave.php', 'Driver leave', 'leave', 'F7'],
                      ['duty.php', 'Driver duty', 'clock', 'F8'], ['overview.php', 'Daily overview', 'eye', 'F9']],
-    'passenger'  => [['my_complaints.php', 'My complaints', 'msg', 'F6'], ['fares.php', 'Fare calculator', 'fare', 'F2']],
+    'passenger'  => [['my_complaints.php', 'My complaints', 'msg', 'F6'], ['fares.php', 'Fare calculator', 'fare', 'F2'],
+                     ['compare.php', 'Compare routes', 'cmp', 'F2']],
 ];
 
 $parent = ['route_view.php' => 'routes.php', 'bus_view.php' => 'buses.php', 'trip_view.php' => 'trips.php',
